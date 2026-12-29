@@ -48,6 +48,9 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
   la recherche de paroles garde l'artiste de la session. Jamais compilé ici. Voir §5.
 - **2026-12-29 (11)** — la **1.7.92 a compilé** chez lui et la ligne artiste s'affiche en
   entier : « ça marche nickel ». Première preuve qu'un build de cette série tourne pour de vrai.
+- **2026-12-29 (13)** — mod **1.7.94** : le prompt de Siri est réécrit, et il y avait un vrai bug
+  dessous — la copie française documentait **23** balises contre **26** en anglais, donc
+  `SPOTIFY_LYRIC`, `SPOTIFY_LIKED` et `SPOTIFY_PEAK` étaient injoignables en français. Voir §5 (8).
 - **2026-12-29 (12)** — mod **1.7.93** + extension **3.6** : le bouton de file est ancré au bord
   gauche de la cellule d'actions, une égalité entre artistes devient une question au lieu d'un
   pari, une commande de file attend 8 s au lieu de 2,5, et le log Windhawk annonce enfin l'index
@@ -71,6 +74,13 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
 
 > Chronologique inversé. Chaque entrée : la décision, puis la raison — pas l'inverse.
 
+- **2026-12-29 — Le prompt intégré ne prescrit plus de ton ; le ton vient des consignes.**
+  Ses mots : « on garde par contre la partie ou il parle chill ». Le prompt disait « naturelle,
+  concise, chaleureuse et pertinente » et ses consignes personnalisées disaient autre chose,
+  arrivées après en « PRIORITÉ HAUTE » : le modèle réconciliait deux registres à chaque réponse.
+  Décision : le prompt décrit les règles et les balises, le registre vient des consignes de
+  l'utilisateur ; sans consignes, « direct et chaleureux » par défaut. La partie chill est donc
+  conservée — elle est simplement à un seul endroit.
 - **2026-12-29 — Une égalité entre artistes ne se tranche pas, elle se demande.**
   Ses mots : « ou que il demande pour etre sur avant de mettre ». Raison : quand plusieurs
   artistes partagent le même score, le premier de la liste est l'ordre de Spotify, pas une
@@ -592,6 +602,54 @@ score ; ensuite seulement, chercher dans la playlist en cours avant la recherche
 
 ---
 
+### 2026-12-29 (8) — 1.7.94 : le prompt de Siri réécrit, et les trois balises qui manquaient
+
+**La demande** : « tu veux tenter de refaire le prompt de siri dans mon notch ? on garde par
+contre la partie ou il parle chill ».
+
+**Le bug trouvé en le lisant.** Le prompt existe en deux copies écrites à la main dans
+`mods/dynamic-notch.wh.cpp`, une française et une anglaise. Comptage des balises citées :
+**23 en français, 26 en anglais**. Les trois manquantes — `SPOTIFY_LYRIC`, `SPOTIFY_LIKED`,
+`SPOTIFY_PEAK` — sont implémentées et fonctionnent (l. 37990, 38026, 38052). En français, le
+modèle n'était donc jamais informé de leur existence : « va à cette ligne », « mets mes likés »
+et « saute au refrain » ne déclenchaient rien, sans la moindre erreur. C'est un défaut de
+documentation, pas de code, et il ne pouvait pas se voir à l'usage.
+
+**Fait** (`mods/dynamic-notch.wh.cpp`, 1.7.94, et un outil)
+
+- Les deux copies réécrites, **même ordre, mêmes 26 balises** : identité, mise en forme (4
+  règles), puis une ligne par balise — ce qu'elle fait, les formulations qui la déclenchent, son
+  exception. Avant, quatre paragraphes de 400 caractères mélangeaient balise, règles et exemples,
+  et le même exemple (« mets ça juste après ») servait aux deux balises de file.
+- Le prompt ne prescrit plus de registre : il délègue aux consignes personnalisées (§2), avec
+  « direct et chaleureux » comme repli quand il n'y en a pas.
+- La réponse `ambiguous` de l'extension 3.6 est décrite : rien n'est en file, il faut demander
+  lequel avec les noms et les artistes renvoyés.
+- Réparé au passage : la balise de file française répétait « si elle répond qu'elle ne répond
+  pas » deux fois dans la même phrase, et la règle « pas de session audio pour cette app » était
+  dans la ligne volume en anglais mais reléguée à la fin du bloc en français.
+- `tools/prompt-tag-check.py` : extrait les balises des deux copies et échoue si les ensembles
+  diffèrent. C'est le garde-fou qui aurait attrapé les trois.
+
+**Vérifié** — `python3 tools/prompt-tag-check.py` : 26 / 26, et lancé sur la version précédente
+il nomme exactement `SPOTIFY_LIKED`, `SPOTIFY_LYRIC`, `SPOTIFY_PEAK`. Accolades et parenthèses
+équilibrées à l'identique (7882 / 28691), 47 115 lignes toutes CRLF, zéro LF seul, et chaque
+ligne du bloc remplacé a un nombre pair de guillemets non échappés.
+
+**Non vérifié**
+
+- Aucune compilation Windhawk. Le bloc est du C++ à concaténation de littéraux : il parse sur le
+  papier, il n'a pas été compilé.
+- Le ton obtenu dépend des consignes personnalisées, qui sont dans ses réglages Windhawk et pas
+  dans ce dépôt. Si le résultat est trop familier ou pas assez, c'est là qu'il faut regarder
+  d'abord, pas dans le prompt.
+- Le prompt anglais n'est pas relu par lui ; il est aligné sur le français, rien de plus.
+
+**Prochaine action** : qu'il compile la 1.7.94 et lui parle normalement ; si une balise ne part
+pas, la ligne du prompt correspondante est maintenant la seule à corriger.
+
+---
+
 ## 6. Prochaine action concrète
 
 1. Demander à l'utilisateur : **Q1, Q2, Q3** (§1). Une seule question à la fois si possible.
@@ -607,3 +665,5 @@ score ; ensuite seulement, chercher dans la playlist en cours avant la recherche
 6. Ensuite : chercher d'abord dans la playlist en cours (le contexte qui joue), puis dans les
    likés, puis dans la recherche globale. C'est la demande du 2026-12-29 : « que je reste dans ma
    playlist ».
+7. Lancer `python3 tools/prompt-tag-check.py` à chaque version qui touche le prompt : il échoue
+   si les deux copies divergent (§5 (8)).
