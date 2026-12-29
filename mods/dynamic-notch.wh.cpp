@@ -2,7 +2,7 @@
 // @id              dynamic-notch
 // @name            Dynamic Notch
 // @description     A living, breathing pill overlay for Windows: the music you are playing and its lyrics, the weather, the machine underneath, the files you drop on it and Siri AI, in one island at the top of the screen.
-// @version         1.7.91
+// @version         1.7.92
 // @author          mxxnbear
 // @include         windhawk.exe
 // @compilerOptions -lole32 -loleaut32 -lshcore -ld2d1 -ldwrite -ldwmapi -lgdi32 -luser32 -lshell32 -lruntimeobject -lwindowscodecs -lsetupapi -lwinhttp -lpdh -lwinmm -lcomdlg32 -lws2_32 -lcrypt32 -lbcrypt -ladvapi32
@@ -1857,6 +1857,11 @@ struct MediaSnapshot {
     bool playing = false;
     std::wstring title;
     std::wstring artist;
+    // The line drawn under the title. The media session carries one artist string and
+    // some players narrow it (Spotify publishes the lead artist only); the Spicetify
+    // extension sends the whole list, and it is used here and nowhere else -- every
+    // lyrics request still asks with `artist`, the session's own answer.
+    std::wstring artistShown;
     std::wstring albumTitle;
     std::wstring sourceAppUserModelId;
     std::wstring sourceName;
@@ -1873,6 +1878,12 @@ struct MediaSnapshot {
     int64_t endTicks = 0;
     int64_t lastUpdatedTicks = 0;
 };
+
+// What the island writes under the title: the extension's list when it described the
+// playing track, the media session's own string otherwise.
+const std::wstring& MediaArtistShown(const MediaSnapshot& media) {
+    return media.artistShown.empty() ? media.artist : media.artistShown;
+}
 
 struct ClipboardSnapshot {
     bool active = false;
@@ -8488,6 +8499,11 @@ winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSession Select
     return current;
 }
 
+// Defined next to the extension bridge (below): the artist list that the Spicetify
+// extension sent for the playing track, when the body it sent is about that very track.
+bool MediaBridgeArtistList(const std::wstring& title, const std::wstring& leadArtist,
+                           std::wstring* outArtist);
+
 DWORD WINAPI MediaThreadProc(void*) {
     winrt::init_apartment(winrt::apartment_type::multi_threaded);
 
@@ -8558,6 +8574,17 @@ DWORD WINAPI MediaThreadProc(void*) {
                     next.title = properties.Title().c_str();
                     next.artist = properties.Artist().c_str();
                     next.albumTitle = properties.AlbumTitle().c_str();
+                    next.artistShown = next.artist;
+                    std::wstring bridgeArtists;
+                    if (MediaBridgeArtistList(next.title, next.artist, &bridgeArtists)) {
+                        next.artistShown = bridgeArtists;
+                        static std::wstring loggedBridgeArtists;
+                        if (bridgeArtists != loggedBridgeArtists) {
+                            Wh_Log(L"Media: artist line completed by the extension: %s",
+                                   bridgeArtists.c_str());
+                            loggedBridgeArtists = bridgeArtists;
+                        }
+                    }
 
                     if (timeline) {
                         int64_t np = timeline.Position().count();
@@ -26977,7 +27004,8 @@ class Renderer {
                 drawSourceChip(state.media.sourceName,state.media.sourceIcon,mediaChipIconBitmap_,
                                mediaChipIconGen_,switching && mediaSwitch_.sourceChanged ? newShift : 0.0f,
                                switching && mediaSwitch_.sourceChanged ? newAlpha : 1.0f);
-                drawTextBlock(state.media.title, state.media.artist, state.media.albumTitle,
+                drawTextBlock(state.media.title, MediaArtistShown(state.media),
+                              state.media.albumTitle,
                               marqueeTitleCache_, marqueeArtistCache_, marqueeAlbumCache_,
                               newShift, newAlpha);
 
@@ -38091,6 +38119,45 @@ bool SiriBridgeAvailable() {
     return (NowSeconds() - g_bridgeLastSeen.load(std::memory_order_relaxed)) < kBridgeAliveSeconds;
 }
 
+// The extension tells the mod which track is playing, with the whole artist list, on
+// every song change (`POST /state`). Nothing read that body before -- it was kept for
+// the day the island can open the track. This is its first use: the artist line.
+//
+// It is applied only when the body describes the track the media session is playing:
+// the same title, and a list whose first name is the session's own artist. A body left
+// over from the previous track therefore cannot rename the current one, and a player
+// other than Spotify -- whose title the extension never sent -- keeps its own string.
+bool MediaBridgeArtistList(const std::wstring& title, const std::wstring& leadArtist,
+                           std::wstring* outArtist) {
+    if (!outArtist || title.empty() || leadArtist.empty()) return false;
+    std::string state;
+    {
+        std::lock_guard lock(g_bridgeMutex);
+        state = g_bridgeStateJson;
+    }
+    if (state.empty()) return false;
+    std::string nameUtf8;
+    std::string artistUtf8;
+    if (!SiriJsonFindString(state, "name", &nameUtf8, 0, nullptr)) return false;
+    if (!SiriJsonFindString(state, "artist", &artistUtf8, 0, nullptr)) return false;
+    if (nameUtf8.empty() || artistUtf8.empty()) return false;
+    if (SiriUtf8ToWide(nameUtf8) != title) return false;
+    const std::wstring list = SiriUtf8ToWide(artistUtf8);
+    auto trimmed = [](const std::wstring& text) {
+        const size_t first = text.find_first_not_of(L" \t");
+        if (first == std::wstring::npos) return std::wstring();
+        const size_t last = text.find_last_not_of(L" \t");
+        return text.substr(first, last - first + 1);
+    };
+    const std::wstring lead = trimmed(leadArtist);
+    const std::wstring firstName = trimmed(list.substr(0, list.find(L',')));
+    if (lead.empty() || firstName.empty()) return false;
+    if (_wcsicmp(firstName.c_str(), lead.c_str()) != 0) return false;
+    if (list == lead) return false;   // one artist: nothing to add
+    *outArtist = list;
+    return true;
+}
+
 // Every route is a plain function of method, path and body: the socket below does nothing
 // but carry the bytes back and forth.
 std::string SiriBridgeRoute(const std::string& method, const std::string& path,
@@ -46260,6 +46327,7 @@ DWORD WINAPI RenderThreadProc(void*) {
         static bool prevCharging = false;
         static int prevProg = -1;
         static std::wstring prevMediaTitle,prevMediaArtist,prevMediaAlbum,prevMediaSource;
+        static std::wstring prevMediaArtistShown;
         static bool prevPlaying = false;
 
         // CPU / RAM / disk are compared only while a surface that draws them is on
@@ -46276,6 +46344,11 @@ DWORD WINAPI RenderThreadProc(void*) {
             snapshot.media.sourceIconGeneration != prevSrcIconGen ||
             snapshot.media.title != prevMediaTitle ||
             snapshot.media.artist != prevMediaArtist ||
+            // The extension fills the artist line about a second after the track
+            // changes, and nothing else about the snapshot moves then: without this
+            // the line stayed at the session's single name until some other event
+            // asked for a frame.
+            snapshot.media.artistShown != prevMediaArtistShown ||
             snapshot.media.albumTitle != prevMediaAlbum ||
             snapshot.media.sourceAppUserModelId != prevMediaSource ||
             // Play/pause has to be in here now that the metric tick no longer
@@ -46296,6 +46369,7 @@ DWORD WINAPI RenderThreadProc(void*) {
             prevSrcIconGen = snapshot.media.sourceIconGeneration;
             prevMediaTitle = snapshot.media.title;
             prevMediaArtist = snapshot.media.artist;
+            prevMediaArtistShown = snapshot.media.artistShown;
             prevMediaAlbum = snapshot.media.albumTitle;
             prevMediaSource = snapshot.media.sourceAppUserModelId;
             prevPlaying = snapshot.media.playing;

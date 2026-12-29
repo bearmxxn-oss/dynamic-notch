@@ -15,7 +15,7 @@ Spicetify extension.
 
 | Path | What it is |
 | :--- | :--- |
-| `mods/dynamic-notch.wh.cpp` | the mod, 47,010 lines, `@version 1.7.91`, every line CRLF |
+| `mods/dynamic-notch.wh.cpp` | the mod, 47,084 lines, `@version 1.7.92`, every line CRLF |
 | `extensions/quick-queue.js` | the Spicetify extension, **3.5** — see `extensions/README.md` |
 | `CHANGELOG.md` | every version since 1.7.9, newest first |
 | `docs/CODE-GUIDE.md` | how the machinery is built: tool-mod pattern, threads, state, layout, bridges |
@@ -23,10 +23,15 @@ Spicetify extension.
 | `docs/NOTES.md` | the project's logbook, in French — decisions, dead ends, session journal |
 
 The file is named `.wh.cpp` on purpose: it is the file Windhawk compiles. It arrived as
-`dynamic-1.7.91.txt` and is byte-identical to it.
+`dynamic-1.7.91.txt`, which is the 1.7.91 state byte for byte; the copy here has moved on
+since, so the two differ by every change made after that version.
 
 ## State
 
+- **Mod 1.7.92** — the artist line under the title shows the whole cast instead of the lead
+  name. Spotify publishes only the first artist in Windows' media session; the Spicetify
+  extension has been sending the full list on every song change since 3.x and nothing read
+  it. The lyrics keep asking their sources with the session's own artist string.
 - **Mod 1.7.91** — the accent colour settings are the first two entries of `Themes` and default
   to custom `#ffffff`, not the Windows device accent.
 - **Extension 3.5** — the queue button sits on the left of the tick inside the row's actions

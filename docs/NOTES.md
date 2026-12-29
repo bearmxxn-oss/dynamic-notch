@@ -41,6 +41,11 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
   3.5 ; le `/ping` en `1.7.83` du mod attend un accord pour une 1.7.92.
 - **2026-12-29 (8)** — les liens sont rendus à **chaque** fin de tâche, même sans code touché :
   deux liens raw cliquables plus l'URL nue copiable (§2).
+- **2026-12-29 (9)** — lien corrigé : **seul le fichier touché** est lié, à sa nouvelle version ;
+  un fichier inchangé n'a pas de lien du tout (§2, contredit l'entrée (8)).
+- **2026-12-29 (10)** — mod **1.7.92** : la ligne artiste de l'îlot affiche toute la
+  distribution. La liste vient du `POST /state` de l'extension, qui n'était lu par personne ;
+  la recherche de paroles garde l'artiste de la session. Jamais compilé ici. Voir §5.
 
 ---
 
@@ -60,6 +65,19 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
 
 > Chronologique inversé. Chaque entrée : la décision, puis la raison — pas l'inverse.
 
+- **2026-12-29 — Deux artistes, deux usages : l'un pour chercher les paroles, l'autre pour
+  l'affichage.** Ses mots : « on garde celui principal pour les paroles et les autres on fait
+  pas la recherche avec mais ils sont affichés ». Raison : la session média de Windows ne
+  porte qu'une chaîne, et Spotify n'y met que le premier nom ; envoyer « Justice, Djo » à
+  Spicy, LRCLIB, Musixmatch et Netease aurait pu faire rater la correspondance, alors que la
+  ligne de l'îlot n'a aucune raison de s'en tenir au premier nom. D'où `artist` (session,
+  requêtes) et `artistShown` (pont, dessin), jamais l'un à la place de l'autre.
+- **2026-12-29 — Le lien ne sert que ce qui a changé, et pointe la nouvelle version.**
+  Ses mots : « quand c'est inchangé donne pas les liens, donne le lien de la nouvelle version
+  de ce que tu a modifié ». Ceci contredit l'entrée du 2026-12-29 ci-dessous (« le lien est
+  toujours là ») : cette règle-là rendait deux liens à chaque fin de tâche, y compris quand
+  rien n'avait bougé, et un lien vers un fichier identique ne dit rien de ce qui a été fait.
+  Un fichier inchangé s'annonce en prose, sans URL.
 - **2026-12-29 — Le lien est toujours là, même quand rien de code n'a bougé.**
   Ses mots : « j'ai toujours pas les lien ». La règle précédente disait « le fichier touché, et lui
   seul » : appliquée à une tâche qui ne touche que du texte, elle rend zéro lien, donc elle rend
@@ -448,6 +466,58 @@ la capture, et `[queue] cb` dans la cellule d'index quand la case de sélection 
 
 ---
 
+### 2026-12-29 (6) — 1.7.92 : la ligne artiste vient de l'extension
+
+**La demande, dans ses mots** : « dans le notch ça affiche pas tout le monde qui a fait la
+musique », puis « on garde celui principal pour les paroles et les autres on fait pas la
+recherche avec mais ils sont affichés ». La capture montre Spotify : la carte Windows écrit
+« Justice » sous *The Night's Coming (feat. Djo)*, le panneau File d'attente écrit « Justice,
+Djo ».
+
+**Le diagnostic** : l'îlot a une seule source pour cette ligne, `properties.Artist()` de la
+session média de Windows (l. 8559 avant le changement), recopiée telle quelle et jamais coupée
+(le marquee fait défiler). Spotify n'y met que le premier nom. L'îlot ne perd donc pas Djo : il
+ne le reçoit jamais. La liste complète existait pourtant déjà sur la machine — l'extension poste
+sur `/state`, à chaque changement de piste, `uri`, `name`, `artist` (`artists.join(", ")`),
+`album` ; le mod rangeait ce corps dans `g_bridgeStateJson` et le commentaire disait « nothing
+reads it yet ».
+
+**Fait** (`mods/dynamic-notch.wh.cpp`, 1.7.92)
+
+- `MediaSnapshot` gagne `artistShown`. `artist` reste la chaîne de la session et continue de
+  partir chez Spicy, LRCLIB, Musixmatch et Netease ; `MediaArtistShown()` choisit entre les deux
+  pour le dessin, et rien d'autre ne lit le nouveau champ.
+- `MediaBridgeArtistList()` lit `/state` et ne l'applique que si `name` égale le titre de la
+  session **et** si le premier nom de la liste égale l'artiste de la session (`_wcsicmp`), et
+  seulement s'il y a plus d'un nom. Un corps en retard d'une piste ne peut pas renommer la piste
+  courante ; un lecteur autre que Spotify garde sa propre chaîne.
+- `drawTextBlock` dessine `MediaArtistShown(media)`. La comparaison de repaint gagne le champ :
+  sans elle, l'arrivée du `/state` ne redessinait rien.
+- Une ligne de log quand la liste est appliquée :
+  `Media: artist line completed by the extension: Justice, Djo`.
+
+**Vérifié ici** : accolades et parenthèses équilibrées hors chaînes et commentaires (comptage
+avant/après, identique), 47 084 lignes, toutes CRLF, zéro LF seul, pas de BOM, et chaque ancre
+remplacée était unique dans le fichier.
+
+**Non vérifié**
+
+- Aucune compilation Windhawk, aucun Spotify : la 1.7.92 n'a jamais tourné. C'est la même limite
+  que depuis le début — Q3 reste ouverte pour 1.7.91 comme pour celle-ci.
+- Le délai : le `/state` arrive après le changement de piste, donc la ligne se complète environ
+  une seconde plus tard. Si ça se voit trop, la suite est de faire pousser le `/state` au moment
+  du changement plutôt que de toucher la transition.
+- La garde est stricte (titre exact, premier nom exact). Si le log n'apparaît jamais, c'est elle
+  qui refuse : comparer `name` et `artist` du `POST /state` avec ce que la session annonce, et
+  élargir la règle avec ces deux chaînes en main — pas à l'aveugle.
+- Les crédits complets (compositeurs, producteurs, interprètes) restent dehors : ils ne sont pas
+  dans la piste, il faut l'écran Crédits de Spotify via le pont, et un endroit où l'afficher.
+
+**Prochaine action** : qu'il compile la 1.7.92 et regarde si la ligne du log apparaît quand une
+collaboration passe.
+
+---
+
 ## 6. Prochaine action concrète
 
 1. Demander à l'utilisateur : **Q1, Q2, Q3** (§1). Une seule question à la fois si possible.
@@ -455,3 +525,5 @@ la capture, et `[queue] cb` dans la cellule d'index quand la case de sélection 
    et confirmer que le `// @github` du fichier est bien le compte qui ouvre la PR.
 3. Si Q1 = une seule pilule et Q2 = 0 : `pairBiasX` se déclenche sans `secondary` — chercher
    pourquoi `secondary` est non vide, pas la formule de centrage.
+4. Vérifier la 1.7.92 : la ligne `Media: artist line completed by the extension:` dans le log
+   Windhawk, sur une piste à plusieurs artistes. Sans elle, la garde refuse (voir §5 (6)).

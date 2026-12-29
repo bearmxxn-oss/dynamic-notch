@@ -1,5 +1,35 @@
 # Dynamic Notch - changelog
 
+## 1.7.92
+
+- **The line under the title carries the whole cast now, not the lead name.** Windows' media
+  session hands over a single artist string, and Spotify fills it with the first name only: for
+  *The Night's Coming (feat. Djo)* the session says `Justice` while Spotify's own queue says
+  `Justice, Djo`. With one source the island could do no better than repeat what it was given.
+- **The second source was already wired, and unread.** Since extension 3.x the Spicetify
+  extension posts the playing track on every song change -- `uri`, `name`, `artist`
+  (`artists.join(", ")`), `album` -- and the mod stored that body in `g_bridgeStateJson` with a
+  comment saying nothing read it. The artist line reads it.
+- **Applied only to the track that is playing.** The body counts when its `name` is the session's
+  title and the first name of its list is the session's artist, compared case-insensitively, so
+  `Justice` matches the head of `Justice, Djo`. A body left over from the previous track cannot
+  rename the current one, and a player whose title the extension never sent -- anything that is
+  not Spotify -- keeps its own string untouched.
+- **The lyrics are not touched.** `artist` stays the session's string, so Spicy Lyrics, LRCLIB,
+  Musixmatch and Netease are asked exactly what they were asked before. The drawing changed in
+  one place: `drawTextBlock` reads `MediaArtistShown(media)`, and the repaint comparison gained
+  the field, without which the arriving message would have changed nothing on screen until some
+  unrelated event asked for a frame.
+- **The switch animation is unchanged.** It still keys on the track's title and session artist, so
+  the artist line completes in place about a second after the track changes, with no second
+  cross-fade. That delay is the extension's message arriving, not a stutter.
+- **Not verified: the real client.** Nothing runs in this sandbox -- no Windhawk compile, no
+  Spotify. What is verified: the file parses (braces and parentheses balance outside strings and
+  comments), all 47,084 lines are CRLF, and every anchor the change touches was unique. The check
+  on the user's side is the mod log line `Media: artist line completed by the extension: ...`; if
+  it never appears, the guard refused the body, which means the title or the lead name differs
+  between what the client posts and what the session reports.
+
 ## Extension 3.5
 
 - **The queue button sat on the right of the tick, and that is what pushed the time out of its column.** The trailing cell of a row holds the tick and then the "more" menu; the button was inserted before *the last button it could find*, which is the "more" menu, so it landed between the tick and the "&#8943;" -- on the row under the pointer the duration no longer lined up with the durations below it. It is inserted before the tick now, inside the same cell and on its left, with the 12px gap on its own right, so nothing to the right of the button moves.
