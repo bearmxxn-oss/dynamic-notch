@@ -1,6 +1,6 @@
 # The Spicetify extension
 
-`quick-queue.js` — **3.6**, one IIFE, no build step, no dependencies, no settings screen and no
+`quick-queue.js` — **3.7**, one IIFE, no build step, no dependencies, no settings screen and no
 toast. It does two things: injects one queue button into each track row, and
 serves the mod over the loopback bridge (verbs `play`, `queue`, `queskip`, `liked`, `lyrics`).
 
@@ -12,9 +12,16 @@ spicetify config extensions quick-queue.js
 spicetify apply
 ```
 
-The `VERSION` constant in the file is the authority on what is in it. It says `3.6`, which is
+The `VERSION` constant in the file is the authority on what is in it. It says `3.7`, which is
 the version `CHANGELOG.md` describes. The scoring half is still the one 3.4 wrote down in
 `docs/AI-README.md` §9, plus the tie rule 3.6 adds below.
+
+## What 3.7 changed
+
+One line. `reportLyrics` posted the timed lines to the mod and moved on without waiting, so the
+answer it sent right after could overtake the lines: the mod then read an empty buffer and
+reported "no lyrics" about a track it had just been handed 54 lines for. The POST is awaited now,
+and a push that fails is logged instead of disappearing.
 
 ## What 3.6 changed
 

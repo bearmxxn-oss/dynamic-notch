@@ -48,6 +48,10 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
   la recherche de paroles garde l'artiste de la session. Jamais compilé ici. Voir §5.
 - **2026-12-29 (11)** — la **1.7.92 a compilé** chez lui et la ligne artiste s'affiche en
   entier : « ça marche nickel ». Première preuve qu'un build de cette série tourne pour de vrai.
+- **2026-12-29 (14)** — mod **1.7.95** + extension **3.7** : « l'extension n'a pas trouvé de
+  paroles » alors qu'elle venait d'en envoyer 54 lignes — c'était une course entre la réponse et
+  l'envoi. Le peak vise maintenant le **dernier** refrain. Et un 429 de la recherche web ne coupe
+  plus la réponse. Voir §5 (9).
 - **2026-12-29 (13)** — mod **1.7.94** : le prompt de Siri est réécrit, et il y avait un vrai bug
   dessous — la copie française documentait **23** balises contre **26** en anglais, donc
   `SPOTIFY_LYRIC`, `SPOTIFY_LIKED` et `SPOTIFY_PEAK` étaient injoignables en français. Voir §5 (8).
@@ -647,6 +651,46 @@ ligne du bloc remplacé a un nombre pair de guillemets non échappés.
 
 **Prochaine action** : qu'il compile la 1.7.94 et lui parle normalement ; si une balise ne part
 pas, la ligne du prompt correspondante est maintenant la seule à corriger.
+
+---
+
+### 2026-12-29 (9) — 1.7.95 / 3.7 : les paroles qui arrivent après la réponse, et le peak
+
+**Ce qu'il rapporte** : « met le peak du son » → *« L'extension n'a pas trouvé de paroles pour ce
+titre (lyrics: 54 lines, synced, from cosmos). »* Deux informations contradictoires dans la même
+phrase. Et : « le peak c'est vers 3:20 », donc la balise visait trop tôt.
+
+**La cause** : ce sont deux requêtes séparées. L'extension poste les lignes sur `/lyrics` **sans
+attendre** (`fetch(...)` non attendu dans `reportLyrics`), puis poste sa réponse sur `/result`. La
+réponse pouvait arriver avant les lignes ; le mod relisait son tampon, le trouvait vide, et
+concluait « pas de paroles » en citant le verdict de l'extension qui disait le contraire.
+
+**Fait**
+
+- `extensions/quick-queue.js` **3.7** : le POST des paroles est attendu, et un échec est loggé au
+  lieu de disparaître. La course ne peut plus se produire.
+- `mods/dynamic-notch.wh.cpp` **1.7.95** : ceinture et bretelles — si la réponse de l'extension
+  annonce des lignes (`lyrics:` sans `none`), le mod attend jusqu'à 600 ms qu'elles arrivent avant
+  de conclure.
+- `SiriFindPeakLine` rend la **dernière** occurrence de la ligne qui revient le plus, plus la
+  première : le peak d'un titre est son dernier refrain, pas celui de la moitié du morceau.
+- Un **429 avec la recherche web** ne coupe plus la réponse : les requêtes « groundées » ont leur
+  propre quota, petit en gratuit ; la même question repart sans l'outil, et le log le dit.
+
+**Vérifié** : accolades et parenthèses équilibrées, 47 142 lignes toutes CRLF, zéro LF seul,
+ancres uniques. Les chemins ont été lus, pas exécutés.
+
+**Non vérifié**
+
+- Aucune compilation Windhawk, aucun Spotify : ni la course, ni le peak ne sont prouvés ici.
+- Le quota de la recherche web : je ne sais pas si son 429 vient de là ou des tokens de sortie ;
+  le code traite les deux cas sans le dire précisément, et le log tranchera.
+- Que 3:20 soit bien le dernier refrain de « Touch » : il le dit, le code ne fait que suivre la
+  ligne la plus répétée.
+
+**Prochaine action** : compiler la 1.7.95 + 3.7 et redire « met le peak du son » ; si ça pointe
+encore ailleurs, la ligne visée est dans le log et c'est la détection de répétition qu'il faudra
+regarder, pas le seek.
 
 ---
 

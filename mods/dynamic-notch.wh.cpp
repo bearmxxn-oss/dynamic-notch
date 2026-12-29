@@ -2,7 +2,7 @@
 // @id              dynamic-notch
 // @name            Dynamic Notch
 // @description     A living, breathing pill overlay for Windows: the music you are playing and its lyrics, the weather, the machine underneath, the files you drop on it and Siri AI, in one island at the top of the screen.
-// @version         1.7.94
+// @version         1.7.95
 // @author          mxxnbear
 // @include         windhawk.exe
 // @compilerOptions -lole32 -loleaut32 -lshcore -ld2d1 -ldwrite -ldwmapi -lgdi32 -luser32 -lshell32 -lruntimeobject -lwindowscodecs -lsetupapi -lwinhttp -lpdh -lwinmm -lcomdlg32 -lws2_32 -lcrypt32 -lbcrypt -ladvapi32
@@ -37921,7 +37921,10 @@ int SiriFindPeakLine(const std::vector<SiriLyricLine>& lines) {
         }
     }
     if (bestTimes < 2) return -1;
-    for (size_t i = 0; i < normalized.size(); ++i) {
+    // The last time it comes back, not the first. A track peaks at its final chorus --
+    // asking for the peak and landing three minutes early is asking for the first chorus,
+    // which nobody calls the peak.
+    for (size_t i = normalized.size(); i-- > 0;) {
         if (normalized[i] == best) return static_cast<int>(i);
     }
     return -1;
@@ -37958,7 +37961,18 @@ SiriLyricsState SiriObtainLyrics(std::vector<SiriLyricLine>* outLines) {
     bool asked = false;
     state.verdict = SiriBridgeRun("lyrics", "", &asked);
     state.synced = false;
-    const bool have = SiriCopyLyrics(outLines, nullptr, &state.synced);
+    bool have = SiriCopyLyrics(outLines, nullptr, &state.synced);
+    // The answer and the lines are two separate requests from the extension, and the
+    // answer used to overtake the lines: the island then said it had found none while
+    // quoting "54 lines, synced" in the same sentence. When the answer itself says there
+    // are lines, give them a moment to arrive before believing otherwise.
+    const bool verdictPromisesLines =
+        state.verdict.rfind(L"lyrics:", 0) == 0 &&
+        state.verdict.find(L"none") == std::wstring::npos;
+    for (int wait = 0; asked && verdictPromisesLines && !have && wait < 15; ++wait) {
+        Sleep(40);
+        have = SiriCopyLyrics(outLines, nullptr, &state.synced);
+    }
     state.present = have && outLines != nullptr && !outLines->empty();
     if (!asked && state.verdict.empty()) state.verdict = L"no-answer";
     return state;
@@ -40618,6 +40632,19 @@ void SiriGeminiWorkerMain(uint64_t reqId,
     if (httpStatus == 400 && (wantThinking || wantTools) &&
         errBody.find("API_KEY_INVALID") == std::string::npos) {
         if (executeStream(modelId, buildRequestBody(false, false),
+                          &httpStatus, &errBody, &winErr)) {
+            return;
+        }
+        if (isCancelled()) return;
+    }
+
+    // A grounded request has its own quota, and on the free tier it is the small one: when it
+    // is spent the answer is a 429 while the model itself is perfectly fine. The same question
+    // goes through without the web, so it is asked again that way instead of leaving a quota
+    // message about a search that was only meant to help.
+    if (httpStatus == 429 && wantTools && !isCancelled()) {
+        Wh_Log(L"Siri: web search quota spent, asking again without it");
+        if (executeStream(modelId, buildRequestBody(wantThinking, false),
                           &httpStatus, &errBody, &winErr)) {
             return;
         }

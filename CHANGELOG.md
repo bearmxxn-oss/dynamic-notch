@@ -1,5 +1,31 @@
 # Dynamic Notch - changelog
 
+## 1.7.95
+
+- **"The extension found no lyrics for this track" -- about lyrics it had just sent.** The ask and
+  the lines are two separate requests, and the answer could overtake the push: the island then
+  read an empty buffer and reported lyrics as missing while quoting "54 lines, synced, from
+  cosmos" in the same sentence. The mod now waits up to 600 ms for the lines the answer promises,
+  and extension 3.7 awaits its push so the race cannot happen at all.
+- **The peak is the last chorus, not the first.** "met le peak du son" landed on the first time
+  the chorus came back -- three minutes early on a track that peaks around 3:20. The repeated
+  line is taken at its last occurrence now, because that is what a peak is.
+- **Web search no longer ends the reply on a quota error.** A grounded request has its own quota,
+  and on the free tier it is the small one: a 429 there means the search is spent, not that the
+  model is unavailable. The same question is asked again without the tool instead of stopping on
+  a quota message, and the mod log says the answer came without the web.
+- Verified: braces and parentheses balance, 47,142 lines all CRLF, no lone LF, every replaced
+  anchor unique. The three paths were read, not run: no Windhawk compile here, no Spotify.
+
+## Extension 3.7
+
+- **The lyrics push is awaited.** `reportLyrics` fired its POST and moved on, so the answer to the
+  mod -- sent right after -- could overtake the lines it was pushing, and the mod reported lyrics
+  it had just been handed as missing. The POST is awaited now, and a push that fails is logged
+  instead of vanishing.
+- Nothing else moved: same button placement as 3.6, same scorer, same question instead of a guess
+  when a tie sits between different artists.
+
 ## 1.7.94
 
 - **The French prompt documented 23 command tags, the English one 26.** `SPOTIFY_LYRIC`,

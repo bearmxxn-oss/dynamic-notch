@@ -14,7 +14,7 @@
     "use strict";
 
     const TAG = "[quick-queue]";
-    const VERSION = "3.6";
+    const VERSION = "3.7";
     const log = (...args) => console.log(TAG, ...args);
 
     // ── the queue itself ────────────────────────────────────────────────────
@@ -1145,11 +1145,20 @@
         const body = payload && payload.lines
             ? { uri, synced: payload.synced, lines: payload.lines }
             : { uri, synced: false, lines: [] };
-        fetch(bridgeUrl("/lyrics"), {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(body),
-        }).catch(() => {});
+        // Awaited on purpose. The mod asks for the lyrics, waits for the answer, then reads
+        // what was pushed -- and this push and that answer are two separate requests. Left
+        // unawaited, the answer could overtake the lines, and the mod then reported lyrics it
+        // had just been sent as missing ("54 lines, synced" in the same sentence as "found no
+        // lyrics", which is exactly what that looked like).
+        try {
+            await fetch(bridgeUrl("/lyrics"), {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify(body),
+            });
+        } catch (err) {
+            log("could not push the lyrics", err);
+        }
         log(`lyrics for ${uri}: ${lyricsStatus}`);
     }
 
