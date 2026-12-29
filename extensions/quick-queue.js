@@ -14,7 +14,7 @@
     "use strict";
 
     const TAG = "[quick-queue]";
-    const VERSION = "3.4";
+    const VERSION = "3.5";
     const log = (...args) => console.log(TAG, ...args);
 
     // ── the queue itself ────────────────────────────────────────────────────
@@ -424,24 +424,58 @@
         else writes.set(row, { count: 1, since: Date.now() });
     }
 
+    // The trailing cell of a row, seen from the outside: the tick that says "in your library",
+    // the queue button, then the "more" menu. The queue button belongs on the LEFT of the tick.
+    // Put on its right it still lands inside that cell, but the cell then has to absorb its
+    // width on the side the duration column is aligned to, and the time of the hovered row
+    // stops lining up with the times below it -- which is exactly what happened.
+    const MORE_LABEL_RE =
+        /(^|\s)(more|options|more options|plus d'options|más opciones|weitere optionen)(\s|$)/i;
+    const LIKE_LABEL_RE = /(like|liked|save|saved|aimer|enregistr|enregistré|guardar)/i;
+
+    function labelOf(button) {
+        const aria = (button.getAttribute && button.getAttribute("aria-label")) || "";
+        return `${aria} ${button.title || ""}`.trim();
+    }
+
+    const isMoreButton = (button) => MORE_LABEL_RE.test(labelOf(button));
+
+    // What the queue button is inserted before, and therefore what decides which side of the
+    // tick it appears on. The same row is a different DOM in a playlist, in a search result
+    // and in the queue panel, so nothing here trusts a class name or a cell.
+    function findQueueAnchor(row) {
+        // Our own button lives in the row too. Left in the list it is picked as the anchor,
+        // and then the wrapper is inserted into itself: it leaves the row and is rebuilt on
+        // the next pass -- a flicker of our own making.
+        const buttons = [...row.querySelectorAll("button")].filter(
+            (b) => !b.closest(`.${WRAPPER_CLASS}`)
+        );
+        // The rightmost candidate wins: a row in select mode also carries a checkbox on the
+        // far left, and that is not the tick the button belongs next to.
+        const ticks = buttons.filter((b) => b.hasAttribute("aria-checked") && !isMoreButton(b));
+        if (ticks.length) return ticks[ticks.length - 1];
+        const named = buttons.filter((b) => LIKE_LABEL_RE.test(labelOf(b)));
+        if (named.length) return named[named.length - 1];
+
+        // Nothing in the row names itself. The "more" menu is the last button, and the tick,
+        // when the view has one, is its neighbour in the same cell: that neighbour is the
+        // anchor, so the queue button sits on the left of the tick instead of on its right.
+        const last = buttons[buttons.length - 1];
+        if (!last) return null;
+        if (isMoreButton(last)) {
+            const neighbour = last.previousElementSibling;
+            if (neighbour && neighbour.parentElement === last.parentElement) return neighbour;
+        }
+        return last;
+    }
+
     function processRow(row) {
         stats.passes += 1;
-        // The anchor has to exist in every view and stay put while hover comes and goes.
-        // The like/tick button is the natural one, but neither its shape nor its cell is the
-        // same everywhere -- the heart of a playlist row carries an encore icon child, the
-        // tick of a search result does not -- so it is looked for in the whole item and its
-        // own parent becomes the insertion point. Its classes are reused as well.
+        // The anchor has to exist in every view and stay put while hover comes and goes, so
+        // it is remembered per row and only looked for again when it is really gone.
         let likeButton = anchors.get(row);
         if (!likeButton || !likeButton.isConnected || !row.contains(likeButton)) {
-            // Our own button lives in the row too. Left in the list it can be picked as the
-            // anchor, and then the wrapper is inserted into itself: it leaves the row and is
-            // rebuilt on the next pass -- a flicker that has nothing to do with the row.
-            const buttons = [...row.querySelectorAll("button")].filter(
-                (b) => !b.closest(`.${WRAPPER_CLASS}`)
-            );
-            likeButton =
-                buttons.find((b) => b.hasAttribute("aria-checked")) ||
-                buttons[buttons.length - 1];
+            likeButton = findQueueAnchor(row);
             if (likeButton) anchors.set(row, likeButton);
         }
         if (!likeButton || !likeButton.parentElement) return null;
