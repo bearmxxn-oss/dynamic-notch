@@ -2,7 +2,7 @@
 // @id              dynamic-notch
 // @name            Dynamic Notch
 // @description     A living, breathing pill overlay for Windows: the music you are playing and its lyrics, the weather, the machine underneath, the files you drop on it and Siri AI, in one island at the top of the screen.
-// @version         1.7.97
+// @version         1.7.98
 // @author          mxxnbear
 // @include         windhawk.exe
 // @compilerOptions -lole32 -loleaut32 -lshcore -ld2d1 -ldwrite -ldwmapi -lgdi32 -luser32 -lshell32 -lruntimeobject -lwindowscodecs -lsetupapi -lwinhttp -lpdh -lwinmm -lcomdlg32 -lws2_32 -lcrypt32 -lbcrypt -ladvapi32
@@ -1059,6 +1059,7 @@ If you want to change something yourself: fork it, don't quietly delete other pe
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
 #include <functional>
@@ -16838,7 +16839,7 @@ constexpr float kChorusAlphaSung = 0.6f;
 constexpr float kChorusAlphaUnsung = 0.3f;
 constexpr int kGlowTaps = 8;             // how many copies a halo is made of
 
-}   // namespace SpicyLyrics
+}   // namespace SpicyLyrics
 
 class Renderer {
    public:
@@ -37663,6 +37664,11 @@ constexpr double kBridgeAckSeconds   = 2.5;    // how long a tag waits for the a
 // and returns, and the verdict gets this window on a thread of its own.
 constexpr double kBridgeQueueAckSeconds = 8.0;  // how long the late queue verdict waits
 constexpr double kBridgeCommandLife  = 25.0;   // an unread command is dropped after this
+// A held "/next?wait=1" is answered the moment a command is queued, or after this long with
+// nothing to hand over. While one is held the extension counts as connected by itself, so no
+// ping has to keep the bridge alive -- and the wait is a condition variable, not a poll, so an
+// idle bridge wakes nothing.
+constexpr double kBridgeHoldSeconds  = 10.0;
 
 struct SiriBridgeCommand {
     std::string id;
@@ -37681,6 +37687,10 @@ std::atomic<uintptr_t> g_bridgeListenSocket{~uintptr_t(0)};
 std::atomic<unsigned> g_bridgePort{0};
 std::atomic<unsigned> g_bridgeSeq{0};
 HANDLE g_bridgeThread = nullptr;
+// Signalled when a command is queued or an answer lands, so neither side has to ask again in
+// a loop to find out: a held /next wakes on the command, a waiting reply wakes on the answer.
+std::condition_variable g_bridgeCv;
+std::atomic<int> g_bridgeHolds{0};   // /next requests the mod is holding open right now
 // ── lyrics, pushed by the extension ───────────────────────────────────────
 // The mod cannot read the lyrics and cannot open a socket; the extension does both. It hands
 // over the timed lines of the playing track, which is what turns "go to that line" into a
@@ -38135,6 +38145,9 @@ std::string SiriBridgeHttp(int status, const char* statusText, const std::string
 
 bool SiriBridgeAvailable() {
     if (!g_bridgeListening.load(std::memory_order_relaxed)) return false;
+    // A request being held open is the extension saying it is there, and it says so for as long
+    // as the hold lasts -- longer than the seen-window, which is what the pings used to cover.
+    if (g_bridgeHolds.load(std::memory_order_relaxed) > 0) return true;
     return (NowSeconds() - g_bridgeLastSeen.load(std::memory_order_relaxed)) < kBridgeAliveSeconds;
 }
 
@@ -38187,8 +38200,8 @@ std::string SiriBridgeRoute(const std::string& method, const std::string& path,
         g_bridgeLastSeen.store(NowSeconds(), std::memory_order_relaxed);
         return SiriBridgeHttp(200, "OK",
             "{" + g_bq + "ok" + g_bq + ":true," + g_bq + "app" + g_bq + ":" + g_bq + "dynamic-notch" + g_bq +
-            "," + g_bq + "version" + g_bq + ":" + g_bq + "1.7.83" + g_bq + "," + g_bq + "port" + g_bq + ":" +
-            std::to_string(g_bridgePort.load()) + "}");
+            "," + g_bq + "version" + g_bq + ":" + g_bq + "1.7.83" + g_bq + "," + g_bq + "hold" + g_bq + ":true" +
+            "," + g_bq + "port" + g_bq + ":" + std::to_string(g_bridgePort.load()) + "}");
     }
 
     if (method == "GET" && path == "/next") {
@@ -38256,6 +38269,7 @@ std::string SiriBridgeRoute(const std::string& method, const std::string& path,
         } else if (!id.empty()) {
             g_bridgeResults[id] = message.empty() ? std::string("ok") : message;
             while (g_bridgeResults.size() > 32) g_bridgeResults.erase(g_bridgeResults.begin());
+            g_bridgeCv.notify_all();   // whoever is waiting for this answer stops waiting now
         }
         return SiriBridgeHttp(200, "OK", "{" + g_bq + "ok" + g_bq + ":true}");
     }
@@ -38285,29 +38299,41 @@ bool SiriBridgePost(const std::string& verb, const std::string& target, std::str
         command.queuedAt = NowSeconds();
         g_bridgePending.push_back(std::move(command));
     }
+    // Wakes a held /next. Without this the command would sit for the rest of the hold.
+    g_bridgeCv.notify_all();
     if (outId) *outId = id;
     return true;
 }
 
 // Wait for the answer to a command that was already posted. Bounded, and the answer is what
 // gets reported: nothing here claims an action the extension did not confirm.
+// The answer is waited for on a condition variable instead of being asked for every 50 ms: the
+// POST /result notifies, so the answer is picked up the moment it lands rather than up to a tick
+// later, and a caller that is waiting costs nothing while it waits.
 std::wstring SiriBridgeWaitFor(const std::string& id, double ackSeconds, bool* outOk) {
     if (outOk) *outOk = false;
-    const int ticks = static_cast<int>(ackSeconds / 0.05);
-    for (int tick = 0; tick < ticks; ++tick) {
-        {
-            std::lock_guard lock(g_bridgeMutex);
-            const auto it = g_bridgeResults.find(id);
-            if (it != g_bridgeResults.end()) {
-                std::string message = it->second;
-                g_bridgeResults.erase(it);
-                if (outOk) *outOk = true;
-                return SiriUtf8ToWide(message);
-            }
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::milliseconds(static_cast<int>(ackSeconds * 1000.0));
+    std::unique_lock<std::mutex> lock(g_bridgeMutex);
+    for (;;) {
+        const auto it = g_bridgeResults.find(id);
+        if (it != g_bridgeResults.end()) {
+            std::string message = it->second;
+            g_bridgeResults.erase(it);
+            lock.unlock();
+            if (outOk) *outOk = true;
+            return SiriUtf8ToWide(message);
         }
-        Sleep(50);
+        if (g_bridgeCv.wait_until(lock, deadline) == std::cv_status::timeout) {
+            const auto last = g_bridgeResults.find(id);
+            if (last == g_bridgeResults.end()) return std::wstring();
+            std::string message = last->second;
+            g_bridgeResults.erase(last);
+            lock.unlock();
+            if (outOk) *outOk = true;
+            return SiriUtf8ToWide(message);
+        }
     }
-    return std::wstring();
 }
 
 // Queue a verb and wait for the extension's answer, for the verbs that are reads.
@@ -38421,6 +38447,34 @@ std::wstring SiriSpotifyQueue(const std::wstring& rawQuery, const char* verb) {
               : L"Looking for '" + query + L"' and putting it in the queue.";
 }
 
+// A "/next?wait=1" that the mod keeps open: the extension asks once and the answer comes when
+// there is something to answer with, instead of the extension asking again every 800 ms and the
+// command waiting up to one interval before anyone looks. It runs on a thread of its own because
+// the accept loop below must stay free: /result travels the same socket, and a hold inside the
+// loop would mean the answer to a command could not be delivered while that command was being
+// held -- a deadlock with a ten-second fuse.
+void SiriBridgeHoldNext(SOCKET clientSock) {
+    g_bridgeHolds.fetch_add(1, std::memory_order_relaxed);
+    g_bridgeLastSeen.store(NowSeconds(), std::memory_order_relaxed);
+    {
+        std::unique_lock<std::mutex> lock(g_bridgeMutex);
+        g_bridgeCv.wait_for(lock,
+            std::chrono::milliseconds(static_cast<int>(kBridgeHoldSeconds * 1000.0)),
+            [] {
+                return !g_bridgePending.empty() ||
+                       !g_bridgeListening.load(std::memory_order_relaxed);
+            });
+    }
+    // Seen first, then unheld: the bridge never looks dead in the instant between the two.
+    g_bridgeLastSeen.store(NowSeconds(), std::memory_order_relaxed);
+    g_bridgeHolds.fetch_sub(1, std::memory_order_relaxed);
+    // Same route as a plain /next: it takes the oldest command if there is one, and answers 204
+    // when the hold simply ran out.
+    const std::string response = SiriBridgeRoute("GET", "/next", std::string());
+    send(clientSock, response.data(), static_cast<int>(response.size()), 0);
+    closesocket(clientSock);
+}
+
 DWORD WINAPI SiriBridgeThreadProc(LPVOID) {
     WSADATA wsa = {};
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
@@ -38483,6 +38537,7 @@ DWORD WINAPI SiriBridgeThreadProc(LPVOID) {
         std::string method;
         std::string path;
         std::string body;
+        bool hold = false;   // "?wait=1": the extension wants the command held for it
         const size_t lineEnd = request.find(crlf);
         const std::string requestLine =
             lineEnd == std::string::npos ? request : request.substr(0, lineEnd);
@@ -38495,10 +38550,20 @@ DWORD WINAPI SiriBridgeThreadProc(LPVOID) {
                 ? requestLine.substr(firstSpace + 1)
                 : requestLine.substr(firstSpace + 1, secondSpace - firstSpace - 1);
             const size_t questionMark = path.find('?');
-            if (questionMark != std::string::npos) path.resize(questionMark);
+            if (questionMark != std::string::npos) {
+                hold = path.find("wait=1", questionMark) != std::string::npos;
+                path.resize(questionMark);
+            }
         }
         const size_t headerEnd = request.find(crlf + crlf);
         if (headerEnd != std::string::npos) body = request.substr(headerEnd + 4);
+
+        if (hold && method == "GET" && path == "/next") {
+            // Handed over, not answered here: the thread owns the socket from now on.
+            g_bridgeLastSeen.store(NowSeconds(), std::memory_order_relaxed);
+            std::thread(SiriBridgeHoldNext, clientSock).detach();
+            continue;
+        }
 
         const std::string response = SiriBridgeRoute(method, path, body);
         send(clientSock, response.data(), static_cast<int>(response.size()), 0);
@@ -38526,6 +38591,7 @@ void SiriBridgeStart() {
 void SiriBridgeStop() {
     const uintptr_t socketValue = g_bridgeListenSocket.exchange(~uintptr_t(0));
     g_bridgeListening.store(false, std::memory_order_relaxed);
+    g_bridgeCv.notify_all();   // a held /next stops holding as soon as the mod is going away
     // Closing the listening socket is what wakes select() out of its 250 ms wait.
     if (socketValue != ~uintptr_t(0)) closesocket(static_cast<SOCKET>(socketValue));
     if (g_bridgeThread) {

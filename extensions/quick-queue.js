@@ -14,7 +14,7 @@
     "use strict";
 
     const TAG = "[quick-queue]";
-    const VERSION = "3.7";
+    const VERSION = "3.8";
     const log = (...args) => console.log(TAG, ...args);
 
     // ── the queue itself ────────────────────────────────────────────────────
@@ -604,6 +604,12 @@
     const POLL_MS = 800;
     let bridgePort = null;
     let pollTimer = null;
+    // A mod that answers `/ping` with `hold: true` will keep a `/next` request open until it has
+    // a command for it. That is the whole of 3.8: a command is handed over in a few milliseconds
+    // instead of waiting out a poll interval, and an idle bridge costs one request every ten
+    // seconds instead of 1,250 an hour. On an older mod nothing changes -- the 800 ms poll runs
+    // exactly as before.
+    let holdSupported = false;
 
     const bridgeUrl = (path) => `http://127.0.0.1:${bridgePort}${path}`;
 
@@ -614,7 +620,9 @@
                 if (!res.ok) continue;
                 const info = await res.json();
                 if (info && info.app === "dynamic-notch") {
-                    log("bridge found on port", port, "mod", info.version);
+                    holdSupported = info.hold === true;
+                    log("bridge found on port", port, "mod", info.version,
+                        holdSupported ? "held /next" : "polling /next");
                     bridgePort = port;
                     return true;
                 }
@@ -1188,29 +1196,45 @@
         reportLyrics(false);
     }
 
+    // Returns true when a command was taken, false when the answer was "nothing yet".
     async function poll() {
         if (bridgePort === null) {
             await discoverBridge();
-            if (bridgePort === null) return;
+            if (bridgePort === null) return false;
             reportState();
         }
         try {
-            const res = await fetch(bridgeUrl("/next"), { cache: "no-store" });
+            const res = await fetch(bridgeUrl(holdSupported ? "/next?wait=1" : "/next"), {
+                cache: "no-store",
+            });
             if (res.status === 200) {
                 const command = await res.json();
-                if (command && command.id) runCommand(command);
+                if (command && command.id) {
+                    runCommand(command);
+                    return true;
+                }
             }
+            return false;
         } catch (err) {
             log("bridge went away, rediscovering", err);
             bridgePort = null;
+            holdSupported = false;
+            return false;
         }
     }
 
     function startBridge() {
         if (pollTimer) return;
         const loop = async () => {
-            await poll();
-            pollTimer = setTimeout(loop, POLL_MS);
+            const startedAt = Date.now();
+            const gotCommand = await poll();
+            const elapsed = Date.now() - startedAt;
+            // A held request that came back at once with nothing is a mod that answered without
+            // holding (or a hold that broke): wait out the plain interval rather than spinning on
+            // the socket. A command, or a hold that ran its ten seconds, re-arms straight away.
+            const fast = elapsed < 500;
+            const next = gotCommand || (holdSupported && !fast) ? 0 : POLL_MS;
+            pollTimer = setTimeout(loop, next);
         };
         loop();
     }
