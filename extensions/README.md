@@ -1,6 +1,6 @@
 # The Spicetify extension
 
-`quick-queue.js` — **3.5**, one IIFE, no build step, no dependencies, no settings screen and no
+`quick-queue.js` — **3.6**, one IIFE, no build step, no dependencies, no settings screen and no
 toast. It does two things: injects one queue button into each track row, and
 serves the mod over the loopback bridge (verbs `play`, `queue`, `queskip`, `liked`, `lyrics`).
 
@@ -12,9 +12,31 @@ spicetify config extensions quick-queue.js
 spicetify apply
 ```
 
-The `VERSION` constant in the file is the authority on what is in it. It says `3.4`, which is
-the version `CHANGELOG.md` describes; the scoring half is still the 3.4 `docs/AI-README.md` §9
-writes down.
+The `VERSION` constant in the file is the authority on what is in it. It says `3.6`, which is
+the version `CHANGELOG.md` describes. The scoring half is still the one 3.4 wrote down in
+`docs/AI-README.md` §9, plus the tie rule 3.6 adds below.
+
+## What 3.6 changed
+
+Three things.
+
+**Where the button goes.** It is the first child of the row's actions cell now -- the left edge
+of the cell, which is the left of the tick. 3.5 recognised the tick and the "more" menu by what
+they call themselves, and that is what made the side vary from row to row: where the label
+matched, the button went left; where it did not, it fell through to the last button and stayed on
+the right. Nothing is asked of a label any more: the trailing button is the "more" menu by
+position, its left neighbour is the anchor, and when there is no neighbour the left edge of the
+cell is. Every pass re-asserts it, so a tick that appears on hover and pushes the button to the
+right is repaired by the next pass instead of staying there.
+
+**A tie between artists is a question.** The scorer still picks a best candidate, and it now also
+returns the rivals: different artists on exactly the same score, up to three. `queue` and
+`queskip` answer with that list and queue nothing. Naming the artist in the request settles it,
+because a named artist is +240 in the score.
+
+**The index reports itself.** `/state` carries `tasteLiked`, `tasteArtists` and `tasteSource`, so
+the mod log can print `Quick queue: 42 liked track(s), 12 artist(s), source liked songs`. That
+index decides every tie and has no screen of its own.
 
 ## What 3.5 changed
 
