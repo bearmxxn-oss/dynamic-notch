@@ -34,6 +34,8 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
   lien de téléchargement direct, vérifiée octet pour octet.
 - **2026-12-29 (5)** — extension **3.5** : le bouton de file passe à gauche du ✓ au lieu de sa
   droite. Vérifié sur un vrai DOM (jsdom), et la même vérification échoue sur la 3.4.
+- **2026-12-29 (6)** — les liens rendus en fin de tâche sont **en raw, cliquables, pour les deux
+  fichiers**. La règle « extension → téléchargement » est abandonnée (§2).
 
 ---
 
@@ -65,6 +67,11 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
   **Et le lien se donne cliquable** — `[texte](url)`, jamais dans un bloc de code : « le lien
   direct tu peux le faire cliquable, c'est juste pour simplifier, pour que ça aille plus vite ».
   Un lien en bloc de code se copie, un lien cliquable s'ouvre.
+  **Ceci contredit le début de cette entrée** (extension → lien de téléchargement) : le 2026-12-29,
+  après l'avoir vue à l'usage, il a tranché « le quick-queue c'est le lien en raw ». Donc **les deux
+  fichiers se donnent en raw** : le mod pour le relire, l'extension pour la récupérer. L'archive du
+  dépôt reste le seul lien qui télécharge vraiment (vérifié octet pour octet, §5), mais elle n'est
+  plus ce qu'on envoie — elle ne sert que si le raw ne suffit pas.
 - **2026-12-29 — Chaque tâche finie rend un mail, la PR, et un lien qui télécharge.**
   L'utilisateur ne voit pas les notifications d'Arena : sans mail, une tâche finie ressemble à
   une tâche en cours. Et un fichier à récupérer doit arriver par un lien qui télécharge, pas par
