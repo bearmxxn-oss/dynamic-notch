@@ -1,5 +1,36 @@
 # Dynamic Notch - changelog
 
+## 1.7.94
+
+- **The French prompt documented 23 command tags, the English one 26.** `SPOTIFY_LYRIC`,
+  `SPOTIFY_LIKED` and `SPOTIFY_PEAK` are implemented, are handled, and were never described to
+  the model in French -- so "va à cette ligne", "mets mes likés" and "saute au refrain" reached
+  nothing at all, with no error to show for it. Both copies document the same 26 now, and
+  `tools/prompt-tag-check.py` fails when they drift again: run against the previous version it
+  names exactly those three.
+- **One tag per line, same order in both languages.** The old block was four paragraphs of
+  around 400 characters each, where a tag, its rules and its example phrases ran together, and
+  the same example ("mets ça juste après") was given to both queue tags. Every line now says
+  what the tag does first, then the phrases that must trigger it, then the exception if it has
+  one.
+- **The built-in prompt stops prescribing a tone.** It asked for "naturelle, concise,
+  chaleureuse et pertinente" while the user's custom instructions said something else and
+  arrived after it under HIGH PRIORITY: two registers for the model to reconcile on every
+  reply. The register now comes from those instructions, and the built-in only falls back to
+  "direct and warm" when there are none. The custom block is untouched.
+- **The ambiguous queue answer is in the prompt.** When extension 3.6 answers `ambiguous`,
+  nothing is in the queue, and the prompt now says to ask which track, using the names and
+  artists it returned, instead of letting that read like a failure.
+- Repaired on the way: the French queue tag said "si elle répond qu'elle ne répond pas" twice in
+  one sentence, and the "Windows has no audio session for that app" rule -- inside the volume
+  line in English, stranded at the end of the whole block in French -- is inside the volume line
+  in both.
+- Verified: the two copies document the same 26 tags, braces and parentheses balance exactly as
+  before the change, all 47,115 lines are CRLF with no lone LF, and every line of the replaced
+  block carries an even number of unescaped quotes.
+- Not verified: no Windhawk compile here, and the resulting tone depends on custom instructions
+  that are not in this repository.
+
 ## 1.7.93
 
 - **A queue command now gets eight seconds, not two and a half.** The extension polls the

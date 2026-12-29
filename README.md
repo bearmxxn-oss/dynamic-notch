@@ -15,12 +15,13 @@ Spicetify extension.
 
 | Path | What it is |
 | :--- | :--- |
-| `mods/dynamic-notch.wh.cpp` | the mod, 47,112 lines, `@version 1.7.93`, every line CRLF |
+| `mods/dynamic-notch.wh.cpp` | the mod, 47,115 lines, `@version 1.7.94`, every line CRLF |
 | `extensions/quick-queue.js` | the Spicetify extension, **3.6** — see `extensions/README.md` |
 | `CHANGELOG.md` | every version since 1.7.9, newest first |
 | `docs/CODE-GUIDE.md` | how the machinery is built: tool-mod pattern, threads, state, layout, bridges |
 | `docs/AI-README.md` | what to do and what not to touch, the line map, the open work |
 | `docs/NOTES.md` | the project's logbook, in French — decisions, dead ends, session journal |
+| `tools/prompt-tag-check.py` | fails when the French and English Siri prompts stop documenting the same tags |
 
 The file is named `.wh.cpp` on purpose: it is the file Windhawk compiles. It arrived as
 `dynamic-1.7.91.txt`, which is the 1.7.91 state byte for byte; the copy here has moved on
@@ -28,6 +29,9 @@ since, so the two differ by every change made after that version.
 
 ## State
 
+- **Mod 1.7.94** — the Siri prompt is rewritten: both languages document the same 26 command
+  tags (the French copy was missing three that work), one tag per line with its trigger
+  phrases, and no tone of its own -- the register comes from the custom instructions.
 - **Mod 1.7.93** — a queued track gets eight seconds to be confirmed instead of two and a half,
   and a late answer no longer claims nothing happened; the mod log reports the liked-songs index
   the tie-breaking depends on.
