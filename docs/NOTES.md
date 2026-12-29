@@ -39,6 +39,8 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
 - **2026-12-29 (7)** — règle posée : toute modification du code bump la version, `VERSION` +
   changelog pour l'extension, `@version` + changelog + tag pour le mod (§2). Déjà vrai pour la
   3.5 ; le `/ping` en `1.7.83` du mod attend un accord pour une 1.7.92.
+- **2026-12-29 (8)** — les liens sont rendus à **chaque** fin de tâche, même sans code touché :
+  deux liens raw cliquables plus l'URL nue copiable (§2).
 
 ---
 
@@ -58,6 +60,13 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
 
 > Chronologique inversé. Chaque entrée : la décision, puis la raison — pas l'inverse.
 
+- **2026-12-29 — Le lien est toujours là, même quand rien de code n'a bougé.**
+  Ses mots : « j'ai toujours pas les lien ». La règle précédente disait « le fichier touché, et lui
+  seul » : appliquée à une tâche qui ne touche que du texte, elle rend zéro lien, donc elle rend
+  l'impression qu'il n'y a rien à récupérer. Corrigé : chaque fin de tâche porte **les deux liens
+  raw, cliquables**, et en plus l'URL nue sur sa propre ligne (un rendu qui n'interprète pas le
+  markdown doit quand même laisser copier). Si un seul fichier a bougé, son lien passe en premier
+  et l'autre est marqué « inchangé ».
 - **2026-12-29 — Toute ligne de code touchée bump la version, dans les deux fichiers.**
   Extension : `const VERSION` en tête de `quick-queue.js` **et** une section `## Extension x.y` en
   tête de `CHANGELOG.md`. Mod : la ligne `// @version` **et** une section `## x.y.z`, et un tag qui
