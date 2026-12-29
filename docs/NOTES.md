@@ -30,6 +30,8 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
   l'index des likés de la 3.4 n'y est pas. Voir §5, dernière entrée.
 - **2026-12-29 (3)** — le bon fichier est arrivé : `quick-queue.js` est la **3.4**, 1 197 lignes,
   index des likés compris. Le dépôt et les documents sont d'accord. Voir §5.
+- **2026-12-29 (4)** — tag `v1.7.91` posé (release sans asset, voir §5) : l'archive du tag est le
+  lien de téléchargement direct, vérifiée octet pour octet.
 
 ---
 
@@ -49,6 +51,13 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
 
 > Chronologique inversé. Chaque entrée : la décision, puis la raison — pas l'inverse.
 
+- **2026-12-29 — Chaque tâche finie rend un mail, la PR, et un lien qui télécharge.**
+  L'utilisateur ne voit pas les notifications d'Arena : sans mail, une tâche finie ressemble à
+  une tâche en cours. Et un fichier à récupérer doit arriver par un lien qui télécharge, pas par
+  une page où il faut cliquer « Raw » puis enregistrer. Le lien direct est donc l'archive du
+  tag : `https://github.com/bearmxxn-oss/dynamic-notch/archive/refs/tags/<tag>.zip`. La raison :
+  il a été vérifié que le zip rend les deux fichiers **octet pour octet** et que le `.wh.cpp` y
+  garde ses 47 010 lignes CRLF.
 - **2026-11-10 — Extension 3.4 : les likés départagent la recherche, ils ne la remplacent pas.**
   L'index ne peut relever qu'un candidat qui a déjà passé le seuil `MIN_SCORE`. Un titre
   inconnu continue de répondre « nothing found ». La raison : une bibliothèque ne doit jamais
@@ -310,6 +319,36 @@ fichiers ont existé et le second est celui du client. L'entrée reste, elle n'e
 
 **Prochaine action** : Q1, Q2, Q3 (§1). Puis, si le client se comporte comme la vérification,
 la première PR au catalogue.
+
+### 2026-12-29 (4) — tag v1.7.91, et quel lien télécharge vraiment
+
+**Fait**
+
+- Release **`v1.7.91`** créée sur `main`, titre « Dynamic Notch 1.7.91 — extension 3.4 », corps
+  reprenant les deux sections du changelog et les trois étapes d'installation.
+- **Aucun asset attaché** : `uploads.github.com` n'est pas joignable depuis cet atelier, la
+  première tentative (`gh release create` avec les deux fichiers) a échoué sur un `EOF` et n'a
+  rien laissé derrière elle — ni release, ni tag. La seconde, sans fichier, a marché.
+- Convention écrite en §2 : à la fin d'une tâche, un mail, la PR, et un lien qui télécharge.
+
+**Vérifié**
+
+- `https://github.com/bearmxxn-oss/dynamic-notch/archive/refs/tags/v1.7.91.zip` répond
+  `content-disposition: attachment`, 657 815 octets, et le zip décompressé rend les deux
+  fichiers **aux bons md5** : mod `950b7fe7572b68023ce6738d441552c6`, extension
+  `3973c664750e77aa86fe9fe36631a0ef`. Le `.wh.cpp` y garde **47 010 lignes CRLF, 0 LF
+  orphelin** — l'archive ne touche pas aux fins de ligne, ce qui n'était pas acquis d'avance.
+- `https://github.com/…/raw/main/mods/dynamic-notch.wh.cpp` répond 302 vers
+  `raw.githubusercontent.com`, qui sert le fichier en `text/plain` : le navigateur **affiche**
+  le fichier au lieu de le télécharger. Bon pour lire, mauvais pour récupérer un fichier.
+
+**Non vérifié**
+
+- Les liens par fichier (`/releases/latest/download/<fichier>`) demandent un asset, donc un
+  poste qui peut joindre `uploads.github.com` ou un workflow GitHub Actions. Aucun des deux
+  n'existe ici : ne pas promettre ces URL.
+
+**Prochaine action** : Q1, Q2, Q3 (§1).
 
 ---
 
