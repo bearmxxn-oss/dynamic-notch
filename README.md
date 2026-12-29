@@ -15,7 +15,7 @@ Spicetify extension.
 
 | Path | What it is |
 | :--- | :--- |
-| `mods/dynamic-notch.wh.cpp` | the mod, 47,142 lines, `@version 1.7.95`, every line CRLF |
+| `mods/dynamic-notch.wh.cpp` | the mod, 47,208 lines, `@version 1.7.96`, every line CRLF |
 | `extensions/quick-queue.js` | the Spicetify extension, **3.7** — see `extensions/README.md` |
 | `CHANGELOG.md` | every version since 1.7.9, newest first |
 | `docs/CODE-GUIDE.md` | how the machinery is built: tool-mod pattern, threads, state, layout, bridges |
@@ -29,6 +29,9 @@ since, so the two differ by every change made after that version.
 
 ## State
 
+- **Mod 1.7.96** — asking for a track no longer blocks the reply: the queue command is handed
+  to the extension and its verdict arrives as a message of its own, so the island never waits
+  on a search and a command that worked can no longer be reported as timed out.
 - **Mod 1.7.95** — the lyrics race that made the island deny lyrics it had just been sent is
   closed, the peak lands on the final chorus instead of the first, and a spent web-search
   quota no longer ends the answer.
