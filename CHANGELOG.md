@@ -1,5 +1,26 @@
 # Dynamic Notch - changelog
 
+## 1.7.96
+
+- **Asking for a track no longer stalls the island.** The queue tag waited for the extension's
+  answer inside the reply: a search, then a queue round trip, and for `qs` up to 1.5 s more while
+  the track climbed to the head of the queue. 1.7.93 raised that window to 8 s, which turned a
+  short hiccup into a freeze the user noticed. The command is handed over now and the reply is
+  written immediately; the verdict arrives as a message of its own, a second later or eight.
+- **That also removes the false timeout.** The old path had exactly one thing to say when the
+  answer was late, and it was "nothing was queued" about a track that was already in the queue.
+  The late answer is now reported as what it is: the extension's own words, the list of
+  candidates when it could not choose, or "check the queue, it may already be there".
+- The wait was split in two — post, then wait — so a caller can choose not to wait. `play`,
+  `liked` and `lyrics` still wait, because their answer *is* the reply.
+- The watcher stops with the mod (`g_stopEvent`), so a disabled mod does not leave a thread
+  polling a socket that is gone, and it does not log a timeout every 100 ms.
+- Verified: braces and parentheses balance, 47,208 lines all CRLF, no lone LF, every replaced
+  anchor unique. Read, not run: no Windhawk compile here, and the freeze itself was never
+  reproduced in this sandbox.
+- Not verified: whether the freeze he saw was the reply path or something further out. The reply
+  path is the only thing in it that blocked for seconds, and it no longer blocks at all.
+
 ## 1.7.95
 
 - **"The extension found no lyrics for this track" -- about lyrics it had just sent.** The ask and

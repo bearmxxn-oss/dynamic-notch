@@ -2,7 +2,7 @@
 // @id              dynamic-notch
 // @name            Dynamic Notch
 // @description     A living, breathing pill overlay for Windows: the music you are playing and its lyrics, the weather, the machine underneath, the files you drop on it and Siri AI, in one island at the top of the screen.
-// @version         1.7.95
+// @version         1.7.96
 // @author          mxxnbear
 // @include         windhawk.exe
 // @compilerOptions -lole32 -loleaut32 -lshcore -ld2d1 -ldwrite -ldwmapi -lgdi32 -luser32 -lshell32 -lruntimeobject -lwindowscodecs -lsetupapi -lwinhttp -lpdh -lwinmm -lcomdlg32 -lws2_32 -lcrypt32 -lbcrypt -ladvapi32
@@ -38266,11 +38266,14 @@ std::string SiriBridgeRoute(const std::string& method, const std::string& path,
 
 // Queue a verb and wait for the extension's answer. The wait is bounded, and the answer is
 // what gets reported: nothing here claims an action the extension did not confirm.
-std::wstring SiriBridgeRun(const std::string& verb, const std::string& target, bool* outOk) {
-    if (outOk) *outOk = false;
+// Hand a command to the extension and return its id at once, without waiting for the
+// answer. The queue path uses this: waiting for a search plus a queue round trip inside the
+// reply is what made the island look frozen, and made a command that worked look timed out.
+bool SiriBridgePost(const std::string& verb, const std::string& target, std::string* outId) {
+    if (outId) outId->clear();
     if (!SiriBridgeAvailable()) {
         Wh_Log(L"Siri bridge: not connected");
-        return std::wstring();
+        return false;
     }
     const std::string id = std::to_string(g_bridgeSeq.fetch_add(1) + 1);
     {
@@ -38282,8 +38285,14 @@ std::wstring SiriBridgeRun(const std::string& verb, const std::string& target, b
         command.queuedAt = NowSeconds();
         g_bridgePending.push_back(std::move(command));
     }
-    const bool slow = (verb == "queue" || verb == "queskip");
-    const double ackSeconds = slow ? kBridgeQueueAckSeconds : kBridgeAckSeconds;
+    if (outId) *outId = id;
+    return true;
+}
+
+// Wait for the answer to a command that was already posted. Bounded, and the answer is what
+// gets reported: nothing here claims an action the extension did not confirm.
+std::wstring SiriBridgeWaitFor(const std::string& id, double ackSeconds, bool* outOk) {
+    if (outOk) *outOk = false;
     const int ticks = static_cast<int>(ackSeconds / 0.05);
     for (int tick = 0; tick < ticks; ++tick) {
         {
@@ -38298,8 +38307,59 @@ std::wstring SiriBridgeRun(const std::string& verb, const std::string& target, b
         }
         Sleep(50);
     }
-    Wh_Log(L"Siri bridge: the extension did not answer in time");
     return std::wstring();
+}
+
+// Queue a verb and wait for the extension's answer, for the verbs that are reads.
+std::wstring SiriBridgeRun(const std::string& verb, const std::string& target, bool* outOk) {
+    if (outOk) *outOk = false;
+    std::string id;
+    if (!SiriBridgePost(verb, target, &id)) return std::wstring();
+    const std::wstring verdict = SiriBridgeWaitFor(id, kBridgeAckSeconds, outOk);
+    if (outOk && !*outOk) Wh_Log(L"Siri bridge: the extension did not answer in time");
+    return verdict;
+}
+
+// The late answer to a queue command: it becomes a message in the conversation, because the
+// reply itself has already been written by then. The extension's own words go through when
+// it has any -- it is the side that knows what it really queued.
+void SiriQueueVerdict(const std::wstring& query, const std::wstring& verdict, bool answered,
+                      bool skip, bool fr) {
+    std::wstring text;
+    if (answered && verdict.rfind(L"ambiguous:", 0) == 0) {
+        std::wstring rest = verdict.substr(10);
+        text = (fr ? L"Plusieurs titres portent ce nom :" : L"Several tracks carry that name:") +
+               rest +
+               (fr ? L" -- dis-moi lequel." : L" -- tell me which one.");
+    } else if (answered && !verdict.empty()) {
+        text = verdict;
+    } else if (answered) {
+        text = fr ? L"« " + query + (skip ? L" » est dans la file et passe tout de suite."
+                                           : L" » est dans la file Spotify.")
+                  : L"'" + query + (skip ? L"' is queued and comes next right away."
+                                          : L"' is in the Spotify queue.");
+    } else {
+        text = fr ? L"« " + query + L" » : l'extension n'a pas répondu à temps. Regarde la "
+                    L"file Spotify, le titre y est peut-être déjà."
+                  : L"'" + query + L"': the extension did not answer in time. Check the Spotify "
+                    L"queue, the track may already be in it.";
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_siriMutex);
+        SiriChatEntry note;
+        note.role = SiriRole::Assistant;
+        note.text = std::move(text);
+        note.createdAt = NowSeconds();
+        note.wallTimeUnix = SiriNowUnixSeconds();
+        note.modelId = g_settings.geminiModel;
+        g_siriEntries.push_back(std::move(note));
+        if (g_siriEntries.size() > 160) g_siriEntries.erase(g_siriEntries.begin());
+        g_siriAutoScroll = true;
+    }
+    g_layoutDirty = true;
+    if (g_hwnd) PostMessageW(g_hwnd, WM_APP_NEW_EVENT, 0, 0);
+    Wh_Log(L"Siri queue: %s", text.c_str());
+    SiriSaveConversation(false);
 }
 
 // <<CMD:SPOTIFY_QUEUE:...>> -- the one action the API route could never take. The text goes
@@ -38332,25 +38392,32 @@ std::wstring SiriSpotifyQueue(const std::wstring& rawQuery, const char* verb) {
                   : L"The Spicetify extension is not answering: only Spotify itself can fill the "
                     L"queue. Install Quick Queue, or ask me to play the track instead.";
     }
-    bool done = false;
-    const std::wstring verdict = SiriBridgeRun(skip ? "queskip" : "queue",
-                                               SiriWideToUtf8(query), &done);
-    if (!done) {
-        // The command was handed over and is still being worked on: the extension only
-        // answers once the track is really in the queue, and by then this tag had stopped
-        // waiting. Claiming that nothing happened was wrong often enough to be noticed.
-        return fr ? L"La commande est partie, mais l'extension n'a pas répondu à temps : "
-                    L"regarde la file Spotify, le titre y est peut-être déjà."
-                  : L"The command was sent, but the extension did not answer in time: "
-                    L"check the Spotify queue, the track may already be in it.";
+    // Handed over, not waited on. The extension needs a search plus a queue round trip --
+    // and for qs, a wait for the track to reach the head of the queue -- which is far longer
+    // than a reply should block for. That wait is what froze the island, and what made a
+    // command that had worked look like it had timed out. The verdict arrives on its own.
+    std::string id;
+    if (!SiriBridgePost(skip ? "queskip" : "queue", SiriWideToUtf8(query), &id)) {
+        return fr ? L"L'extension Spicetify ne répond pas : la file ne peut être remplie que "
+                    L"par Spotify lui-même. Installe Quick Queue, ou demande-moi de lancer le titre."
+                  : L"The Spicetify extension is not answering: only Spotify itself can fill the "
+                    L"queue. Install Quick Queue, or ask me to play the track instead.";
     }
-    if (!verdict.empty()) return verdict;
-    if (skip) {
-        return fr ? L"« " + query + L" » est dans la file et passe tout de suite."
-                  : L"'" + query + L"' is queued and comes next right away.";
+    {
+        std::wstring queryCopy = query;
+        std::thread([id, queryCopy, skip, fr]() {
+            bool answered = false;
+            std::wstring verdict;
+            for (int slice = 0; slice < 80; ++slice) {
+                if (WaitForSingleObject(g_stopEvent, 0) != WAIT_TIMEOUT) return;
+                verdict = SiriBridgeWaitFor(id, 0.1, &answered);
+                if (answered) break;
+            }
+            SiriQueueVerdict(queryCopy, verdict, answered, skip, fr);
+        }).detach();
     }
-    return fr ? L"« " + query + L" » est dans la file Spotify."
-              : L"'" + query + L"' is in the Spotify queue.";
+    return fr ? L"Je cherche « " + query + L" » et je le mets dans la file."
+              : L"Looking for '" + query + L"' and putting it in the queue.";
 }
 
 DWORD WINAPI SiriBridgeThreadProc(LPVOID) {

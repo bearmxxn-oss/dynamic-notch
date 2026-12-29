@@ -48,6 +48,10 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
   la recherche de paroles garde l'artiste de la session. Jamais compilé ici. Voir §5.
 - **2026-12-29 (11)** — la **1.7.92 a compilé** chez lui et la ligne artiste s'affiche en
   entier : « ça marche nickel ». Première preuve qu'un build de cette série tourne pour de vrai.
+- **2026-12-29 (15)** — mod **1.7.96** : demander un titre ne bloque plus la réponse. La
+  commande de file attendait l'extension **dans le chemin de la réponse** (8 s depuis la
+  1.7.93) : c'est ça qui figeait l'îlot. Elle est maintenant remise et le verdict arrive en
+  message séparé. Voir §5 (10).
 - **2026-12-29 (14)** — mod **1.7.95** + extension **3.7** : « l'extension n'a pas trouvé de
   paroles » alors qu'elle venait d'en envoyer 54 lignes — c'était une course entre la réponse et
   l'envoi. Le peak vise maintenant le **dernier** refrain. Et un 429 de la recherche web ne coupe
@@ -691,6 +695,48 @@ ancres uniques. Les chemins ont été lus, pas exécutés.
 **Prochaine action** : compiler la 1.7.95 + 3.7 et redire « met le peak du son » ; si ça pointe
 encore ailleurs, la ligne visée est dans le log et c'est la détection de répétition qu'il faudra
 regarder, pas le seek.
+
+---
+
+### 2026-12-29 (10) — 1.7.96 : la file ne bloque plus la réponse
+
+**Ce qu'il rapporte** : « quand je lui dit de mettre un son, le dynamic freeze, et ne répond
+plus ». Aucune trace, aucun log : juste l'îlot qui ne réagit plus.
+
+**La cause la plus probable, et la seule chose du chemin qui bloque des secondes** : la balise de
+file attendait la réponse de l'extension *à l'intérieur* du tour de conversation
+(`SiriBridgeRun` appelé depuis `SiriExecutePcCommand`, lui-même dans la boucle de streaming). En
+face : 800 ms de sondage, une recherche Spotify, puis pour `qs` jusqu'à 1,5 s d'attente que le
+titre arrive en tête de file. Depuis la 1.7.93 la fenêtre était de **8 s** — un blocage court est
+devenu un gel visible. Et pendant ce temps la phase reste « en cours » : plus de streaming, plus
+de nouveau prompt accepté.
+
+**Fait** (`mods/dynamic-notch.wh.cpp`, 1.7.96)
+
+- `SiriBridgeRun` coupé en deux : `SiriBridgePost` (remet la commande, rend un identifiant) et
+  `SiriBridgeWaitFor` (attend la réponse). `SiriBridgeRun` reste pour `play`, `liked`, `lyrics`,
+  dont la réponse *est* le texte rendu.
+- `SiriSpotifyQueue` remet la commande et rend la main tout de suite : « Je cherche « X » et je le
+  mets dans la file. » Le verdict arrive ensuite sur un fil détaché et devient un message à part
+  (`SiriQueueVerdict`) : les mots de l'extension quand elle en a, la liste des candidats quand
+  elle n'a pas su choisir, ou « regarde la file, le titre y est peut-être déjà ».
+- Le fil détaché s'arrête avec le mod (`g_stopEvent`) et n'écrit plus une ligne de log toutes les
+  100 ms : la boucle attend par tranches, le log de timeout est repassé dans le chemin synchrone.
+
+**Vérifié** : accolades et parenthèses équilibrées, 47 208 lignes toutes CRLF, zéro LF seul,
+ancres uniques. Lu, pas exécuté.
+
+**Non vérifié**
+
+- Aucune compilation Windhawk, et le gel n'a jamais été reproduit ici : je ne peux pas prouver que
+  c'était le chemin de la réponse plutôt qu'autre chose. C'était le seul endroit du chemin qui
+  bloquait plusieurs secondes, et il ne bloque plus du tout.
+- Un message qui arrive tout seul dans la conversation est nouveau : si ça gêne, la variante est
+  de le fondre dans la bulle précédente.
+
+**Prochaine action** : compiler la 1.7.96 et redemander un titre. Si ça fige encore, le gel n'est
+pas là — et alors c'est la recherche Spotify de l'extension qu'il faut regarder (le client entier
+se bloque pendant `CosmosAsync`), pas le mod.
 
 ---
 
