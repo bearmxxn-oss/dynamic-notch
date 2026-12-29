@@ -26,6 +26,8 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
 - **2026-12-29** — le dépôt existe maintenant pour de vrai : `bearmxxn-oss/dynamic-notch`,
   à plat (`mods/`, `extensions/`, `docs/`), **sans** `repo/` ni workflows. `quick-queue.js`
   n'y est pas encore. Détail en §5.
+- **2026-12-29 (2)** — `quick-queue.js` est arrivé, mais c'est la **3.3**, 1 046 lignes :
+  l'index des likés de la 3.4 n'y est pas. Voir §5, dernière entrée.
 
 ---
 
@@ -182,6 +184,67 @@ supprimé — cet outillage n'est jamais arrivé.
 
 **Prochaine action** : importer `quick-queue.js` dans `extensions/`, puis répondre à Q1, Q2,
 Q3 (§1).
+
+---
+
+### 2026-12-29 (2) — l'extension est arrivée, et c'est la 3.3
+
+**Fait**
+
+- `extensions/quick-queue.js` : copie **octet pour octet** de `quick-queue.txt` (md5
+  `2321a8b28147efc394d63ca35de7395c`, 1 046 lignes, LF, fin de fichier neuve). Seul le nom
+  change. `.gitattributes` gagne `*.js text eol=lf`.
+- `extensions/README.md` réécrit : le fichier est là, quel numéro il porte, ce que la 3.4
+  ajoute et qui **n'y est pas**, l'installation, ce qui a été vérifié, ce qui reste en
+  suspens.
+- `README.md` et `docs/AI-README.md` disent désormais la même chose : **3.3 dans l'arbre,
+  3.4 dans les documents**.
+
+**Vérifié**
+
+- `node --check` : parse.
+- Test `vm` jetable sur un faux client (`/tmp`, pas dans le dépôt) : le module s'évalue,
+  enregistre son écouteur `load`, journalise `waiting for PlayerAPI`, démarre quand
+  `PlayerAPI` apparaît, journalise `v3.3 ready`, expose `window.__quickQueue`, et
+  `strip("qs starlight")` rend `starlight`. Aucune erreur non rattrapée. Ce n'est **pas** le
+  harnais 13 cas, qui n'a pas été fourni.
+- Le protocole a été relu **des deux côtés** : `GET /ping` (`app: "dynamic-notch"`),
+  `GET /next` → `{id, verb, target}`, `POST /result` `{id, ok, message}`, `POST /state`,
+  `POST /lyrics`. Les quatre routes et les cinq verbes (`play`, `queue`, `queskip`, `liked`,
+  `lyrics`) correspondent au routeur du mod (l. 38099 et suivantes). Rien ne traverse le
+  socket à part un verbe et une cible.
+
+**Ce que la 3.4 a et que ce fichier n'a pas** (à ne pas raconter autrement) : l'index des
+likés (1 000 plus récents, reconstruit toutes les heures), les poids `+240` / `+24…+80` /
+`+40`, la raison du choix dans le journal, `__quickQueue.taste()` et `rebuildTaste()`. Le
+scorer d'ici est celui de la 3.3 : exact `+100`, `+55`, `+80`, mot partagé `+12`, mot
+d'artiste `+18`, plancher `MIN_SCORE = 12`, et le journal dit `search picked … of N
+candidate(s)` sans nommer la bibliothèque.
+
+**Trouvé en passant, non corrigé**
+
+- **Le `/ping` du mod annonce `"version":"1.7.83"`** (l. 38104) alors que `// @version` dit
+  1.7.91. C'est une deuxième source de version, exactement ce que §5 du `CODE-GUIDE`
+  interdit. Inoffensif : l'extension ne fait que le journaliser. Non touché parce qu'un
+  changement du `.wh.cpp` demande une version et une entrée de changelog.
+- **Résidus de la version d'avant 3.0 dans l'extension** : `rawKeyHandler`, `contextItem`,
+  `topbarButton`, `settingsItem`, `PLUS_ICON`, `lastPointer`, `ID_RE` sont déclarés et jamais
+  lus, avec leurs titres de section (« the key », « right-click entry », « settings, in the
+  profile menu »). Inertes. Laissés : nettoyer n'est pas importer.
+- **`start()` suppose que le global `Spicetify` existe** : `Spicetify?.Platform?.PlayerAPI`
+  ne protège pas d'un identifiant non déclaré, donc un `load` qui arrive avant le global
+  lève un `ReferenceError` dans l'écouteur. Le chemin normal (Spicetify déjà défini) n'est
+  pas concerné. Juste noté.
+
+**Non vérifié**
+
+- Rien n'a tourné dans un vrai client Spotify : le bouton de ligne, la lecture de l'URI par
+  la fibre React et chaque appel `Spicetify.*` restent des suppositions. Même position que
+  celle écrite pour 3.0 à 3.4.
+- Aucune compilation Windhawk. Q3 toujours sans réponse.
+
+**Prochaine action** : récupérer le vrai fichier 3.4 (ou me dire que la 3.3 est la version
+courante et que la 3.4 a été perdue), puis Q1/Q2/Q3 (§1).
 
 ---
 

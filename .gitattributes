@@ -5,3 +5,7 @@
 
 # Documentation and changelog are plain UTF-8 with LF.
 *.md text eol=lf
+
+# The extension is plain JavaScript with LF endings, and it stays that way when checked out
+# on Windows.
+*.js text eol=lf

@@ -16,7 +16,7 @@ Spicetify extension.
 | Path | What it is |
 | :--- | :--- |
 | `mods/dynamic-notch.wh.cpp` | the mod, 47,010 lines, `@version 1.7.91`, every line CRLF |
-| `extensions/` | where `quick-queue.js` (extension 3.4) goes — **not imported here yet** |
+| `extensions/quick-queue.js` | the Spicetify extension — **3.3**, see `extensions/README.md`: 3.4 is described by the docs but is not this file |
 | `CHANGELOG.md` | every version since 1.7.9, newest first |
 | `docs/CODE-GUIDE.md` | how the machinery is built: tool-mod pattern, threads, state, layout, bridges |
 | `docs/AI-README.md` | what to do and what not to touch, the line map, the open work |
@@ -29,7 +29,10 @@ The file is named `.wh.cpp` on purpose: it is the file Windhawk compiles. It arr
 
 - **Mod 1.7.91** — the accent colour settings are the first two entries of `Themes` and default
   to custom `#ffffff`, not the Windows device accent.
-- **Extension 3.4** — Liked Songs break search ties, while an artist you name still wins.
+- **Extension 3.3, not 3.4.** The file in `extensions/` is the 3.3 scorer (`MIN_SCORE = 12`,
+  no taste index). The changelog's 3.4 section — Liked Songs breaking search ties, an artist you
+  name still winning, `__quickQueue.taste()` — describes work that is **not** in this file yet. The
+  extension's own `VERSION` constant is the authority.
 - **Open, blocking:** the island's horizontal offset. Instrumented in 1.7.90, waiting on two
   answers: is one pill or two on screen when it drifts, and what is *Horizontal offset* set to.
   The centring formula is correct; do not patch it blind.
@@ -43,7 +46,7 @@ so the loop is: paste the file into a new mod in Windhawk, compile, and read the
 
 ```powershell
 # install Windhawk, then: Mods -> + -> Create new mod -> paste mods/dynamic-notch.wh.cpp
-# the extension, once it is here:
+# the extension, then:
 Copy-Item .\extensions\quick-queue.js "$env:APPDATA\spicetify\Extensions\"
 spicetify apply
 ```
@@ -72,6 +75,10 @@ PY
 
 For the extension: `node --check extensions/quick-queue.js`, plus a `vm` harness against a fake
 `Spicetify` for any behaviour change. Nothing in this repository compiles the C++.
+
+The import of 3.3 was checked with `node --check` and a one-off smoke test (evaluates, waits for
+`PlayerAPI`, logs `v3.3 ready`, exposes `window.__quickQueue`) — **not** against a real client, and
+not with the project's 13-case harness, which was not supplied.
 
 ## Licence
 
