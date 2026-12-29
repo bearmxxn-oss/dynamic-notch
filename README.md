@@ -1,1 +1,78 @@
-# dynamic-notch
+# Dynamic Notch
+
+A pill at the top of the screen that opens on hover: the track you are playing with its cover
+art and controls, synced lyrics, the weather, the calendar, CPU/RAM/GPU/disk/network, the files
+you drop on it, alerts, a volume mixer, and a Siri-like assistant. It is painted with Direct2D
+rather than assembled from Win32 controls, so it rounds its own corners and animates on its own
+clock. When nothing on it moves it draws nothing at all and reads 0% in Task Manager — that is
+the whole technical argument for it, and the property every change has to protect.
+
+It is a Windhawk **tool mod**: its own process, no injection into Explorer, a layered Direct2D
+window. The queue button inside Spotify and the bridge the mod needs come from a separate
+Spicetify extension.
+
+## What is in the repository
+
+| Path | What it is |
+| :--- | :--- |
+| `mods/dynamic-notch.wh.cpp` | the mod, 47,010 lines, `@version 1.7.91`, every line CRLF |
+| `extensions/` | where `quick-queue.js` (extension 3.4) goes — **not imported here yet** |
+| `CHANGELOG.md` | every version since 1.7.9, newest first |
+| `docs/CODE-GUIDE.md` | how the machinery is built: tool-mod pattern, threads, state, layout, bridges |
+| `docs/AI-README.md` | what to do and what not to touch, the line map, the open work |
+| `docs/NOTES.md` | the project's logbook, in French — decisions, dead ends, session journal |
+
+The file is named `.wh.cpp` on purpose: it is the file Windhawk compiles. It arrived as
+`dynamic-1.7.91.txt` and is byte-identical to it.
+
+## State
+
+- **Mod 1.7.91** — the accent colour settings are the first two entries of `Themes` and default
+  to custom `#ffffff`, not the Windows device accent.
+- **Extension 3.4** — Liked Songs break search ties, while an artist you name still wins.
+- **Open, blocking:** the island's horizontal offset. Instrumented in 1.7.90, waiting on two
+  answers: is one pill or two on screen when it drifts, and what is *Horizontal offset* set to.
+  The centring formula is correct; do not patch it blind.
+- **Open, not started:** hit boxes for the three texts of the media card (task 58),
+  drag-to-select in the Siri prompt.
+
+## Building and installing
+
+There is no build in this repository. Windhawk compiles the single `.wh.cpp` in its own engine,
+so the loop is: paste the file into a new mod in Windhawk, compile, and read the mod log.
+
+```powershell
+# install Windhawk, then: Mods -> + -> Create new mod -> paste mods/dynamic-notch.wh.cpp
+# the extension, once it is here:
+Copy-Item .\extensions\quick-queue.js "$env:APPDATA\spicetify\Extensions\"
+spicetify apply
+```
+
+Distribution goes through a pull request that adds this file to the
+`ramensoftware/windhawk-mods` catalog. Two things must agree or the release is refused: the
+`// @version` line and the top `## ` heading of `CHANGELOG.md`, and `// @github` must name the
+account that opens the pull request.
+
+## Checking a change
+
+What can be verified without Windows is worth verifying every time:
+
+```bash
+python3 - <<'PY'
+import io, yaml
+s = io.open('mods/dynamic-notch.wh.cpp', encoding='utf-8', newline='').read()
+print('lone LF', sum(1 for i, c in enumerate(s) if c == '\n' and s[i-1] != '\r'))   # must be 0
+m = s.index('// ==WindhawkModSettings=='); i = s.index('/*', m); j = s.index('*/', i)
+print('groups', len(yaml.safe_load(s[i+2:j])))                                      # must be 9
+code = s[j:]
+print('braces', code.count('{') - code.count('}'), 'parens', code.count('(') - code.count(')'))
+print('version lines', s.count('// @version'))                                      # must be 1
+PY
+```
+
+For the extension: `node --check extensions/quick-queue.js`, plus a `vm` harness against a fake
+`Spicetify` for any behaviour change. Nothing in this repository compiles the C++.
+
+## Licence
+
+MIT — see [`LICENSE`](LICENSE). The `@license` line in the mod metadata says the same.

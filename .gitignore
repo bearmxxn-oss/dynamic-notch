@@ -1,0 +1,18 @@
+# Windhawk compiles mods inside its own engine. Nothing is built here, so a tree that
+# contains these means someone compiled by hand outside the intended path.
+*.obj
+*.o
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.exe
+*.dll
+
+# Editor and OS noise.
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+*~

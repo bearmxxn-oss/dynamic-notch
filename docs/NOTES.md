@@ -1,0 +1,194 @@
+# Carnet — Dynamic Notch
+
+Ce fichier est le carnet de bord du projet. Il est écrit en français parce que tu le lis autant
+que le modèle. Le code, ses commentaires et le changelog restent en anglais.
+
+**Six règles, pour le modèle :**
+
+1. **Première chose lue en début de session, dernière chose écrite en fin de tour.**
+2. **On ajoute, on ne réécrit jamais.** Une entrée qui s'est révélée fausse ne se supprime pas :
+   on écrit en dessous « ceci contredit l'entrée du <date>, voici pourquoi ».
+3. **Une incertitude se note au lieu de se résoudre en silence.** Un « je ne sais pas » écrit
+   vaut mieux qu'une supposition confiante dans le code.
+4. **Contexte perdu = on relit ce fichier et `AI-README.md`, et on le dit.**
+5. **Une modification sans entrée ici n'a pas eu lieu** — elle sera refaite, et mal.
+6. **Deux sessions ne se suivent pas sans une nouvelle entrée.**
+
+---
+
+## 0. État en cinq lignes
+
+- **Mod : 1.7.91** (`dynamic-1.7.91.txt`, 47 010 lignes, CRLF, compile). **Extension : 3.4** (`quick-queue.js`, 1 197 lignes).
+- Dernier livré : 1.7.90 (curseur du prompt), 1.7.91 (couleur d'accent), extension 3.4 (départage par les likés).
+- Ouvert et bloquant : **décalage horizontal de l'îlot** — instrumenté, deux questions sans réponse.
+- Ouvert et non commencé : **hit boxes des trois textes de la carte média** (tâche 58), drag-to-select dans le prompt.
+- Le dépôt GitHub de distribution est prêt (`repo/`), la mise à jour automatique passe par une PR au catalogue Windhawk.
+- **2026-12-29** — le dépôt existe maintenant pour de vrai : `bearmxxn-oss/dynamic-notch`,
+  à plat (`mods/`, `extensions/`, `docs/`), **sans** `repo/` ni workflows. `quick-queue.js`
+  n'y est pas encore. Détail en §5.
+
+---
+
+## 1. Questions ouvertes pour l'utilisateur
+
+> Bloquantes. Ne pas trancher à sa place, ne pas patcher à l'aveugle.
+
+| # | Question | Pourquoi elle décide de tout | État |
+| :--- | :--- | :--- | :--- |
+| Q1 | Au moment du décalage horizontal, **une pilule ou deux** à l'écran ? | Si deux, c'est le `pairBiasX` qui travaille normalement. Si une seule, il se déclenche à tort : vrai bug. | sans réponse |
+| Q2 | **« Horizontal offset »** est à combien dans les réglages Windhawk ? | 200 → simple réglage à remettre à 0. 0 + une seule pilule → le biais de paire est en cause. | sans réponse |
+| Q3 | La **1.7.91 a-t-elle compilé** dans Windhawk, avec succès ? | Condition pour envoyer la première PR au catalogue. Un fichier jamais compilé se fait rejeter. | sans réponse |
+
+---
+
+## 2. Décisions prises, et pourquoi
+
+> Chronologique inversé. Chaque entrée : la décision, puis la raison — pas l'inverse.
+
+- **2026-11-10 — Extension 3.4 : les likés départagent la recherche, ils ne la remplacent pas.**
+  L'index ne peut relever qu'un candidat qui a déjà passé le seuil `MIN_SCORE`. Un titre
+  inconnu continue de répondre « nothing found ». La raison : une bibliothèque ne doit jamais
+  transformer une requête sans réponse en un morceau que personne n'a demandé.
+- **2026-11-10 — Dire l'artiste bat la bibliothèque.** `qs starlight muse` est Muse même si les
+  likés sont pleins d'un autre Starlight. La raison : ce que l'utilisateur énonce est une
+  intention, ce que la bibliothèque contient est une habitude.
+- **2026-11-10 — L'artiste se compare par mots entiers, plus par sous-chaîne.** « muse » ne doit
+  pas matcher « museum ». Trouvé en écrivant le correctif, pas signalé.
+- **2026-11-10 — 1.7.91 : l'accent est la première entrée du groupe `Themes`.** Dans un fichier
+  de réglages Windhawk, l'ordre du YAML *est* l'ordre de la page. C'est le seul mécanisme de
+  « plus accessible » qui existe, et il n'y en a pas d'autre.
+- **2026-11-10 — Les valeurs par défaut compilées de l'accent ont été changées aussi**
+  (`AccentMode::Custom`, `ColorF(0xffffff)`). La raison : changer le défaut du YAML ne suffit
+  pas, un réglage absent retombait sinon sur l'ancien comportement.
+- **2026-11-10 — 1.7.90 : le curseur du prompt est converti depuis `g_siriDraftTextBox`.** Le
+  texte commence à `pillRect.left + 62.0f` alors que le clic était converti depuis
+  `g_siriInputBox.left` : 62 px, huit caractères. La géométrie d'un clic doit venir de la même
+  origine que le dessin.
+- **2026-11-10 — Pas de patch de centrage tant que Q1 et Q2 sont ouvertes.** La formule est
+  correcte ; patcher à l'aveugle casserait le cas deux pilules, qui marche aujourd'hui.
+
+---
+
+## 3. Impasses — ne pas retenter
+
+- **Les hit boxes de la carte média via l'îlot** (tâche 58) : approche rejetée par l'utilisateur.
+- **Éditer un message en le dupliquant**, et **éditer les réponses de l'assistant** : refusés.
+- **`collectTracks`** comme nom d'helper dans l'extension : déjà pris (`collectQueueTracks`).
+- **Exiger `[data-encore-id]` ou `role="row"` comme condition *unique*** de l'ancre du bouton de
+  ligne : chacun exclut une vue différente (le ✓ de recherche / la recherche).
+- **Un plafond de writes comme remède au clignotement** : les vraies causes étaient une ancre
+  qui changeait à chaque passe et notre propre `<button>` devenu l'ancre. Le plafond seul
+  masquait le symptôme.
+- **Un harnais de faux DOM non vérifié** : deux fois le harnais était faux avant le code
+  (`matches()` / `closest()` ignorant les sélecteurs `.classe`).
+- **Ancres de patch multi-lignes en LF contre un fichier CRLF** : utiliser un helper qui insère
+  `\r\n`.
+- **Écrire un patch dans le fichier de la version précédente** : c'est arrivé, ça a dupliqué une
+  clé YAML. Toujours écrire dans un chemin neuf, `assert` avant d'écrire, vérifier après.
+
+---
+
+## 4. Régressions interdites
+
+Son avec deux pilules · pas de carré gris derrière l'îlot · maintien du volume · défilement
+complet de Thinking · l'îlot reste ouvert après un choix de menu · `SPOTIFY_ARTIST:` et
+`SPOTIFY_ALBUM:` · `1:40` veut dire seek · bouton de file uniquement sur les lignes de titres ·
+identité du bouton stable d'une passe à l'autre · l'îlot centré · accent blanc par défaut ·
+zéro toast dans l'extension.
+
+---
+
+## 5. Journal des sessions
+
+> Le plus récent **en bas**. Une entrée par session qui a changé quelque chose.
+
+### 2026-11-10 — accent, likés, passation
+
+**Fait**
+
+- `dynamic-1.7.91.txt` : `AccentColorMode` en tête de `Themes`, défaut `custom` + `#ffffff`,
+  défauts compilés alignés, branche `auto` explicite et `else → Custom`. `CHANGELOG.md` à jour.
+- `quick-queue.js` 3.4 : index des likés (paires titre+artiste, titres, compteur par artiste ;
+  1 000 plus récents, reconstruit toutes les heures, 8 s après le démarrage), départage pondéré,
+  mots entiers pour l'artiste, journalisation de la raison du choix, `__quickQueue.taste()` et
+  `rebuildTaste()`. Harnais `vm` de 13 cas : tous verts, dont le premier qui reproduit le bug.
+- Documentation de passation : `AI-README.md`, `CODE-GUIDE.md`, `HANDOFF-PROMPT.md`, ce carnet.
+- Dépôt de distribution prêt : `repo/` (workflows release + catalogue, `bump.py`, `install.ps1`,
+  `bootstrap.ps1`, `manifest.json`).
+
+**Vérifié** : YAML du mod à 9 groupes, 0 LF orphelin, `AccentColorMode`/`CustomAccentHex`
+présents une seule fois ; `node --check` sur l'extension, puis harnais 13/13.
+
+**Non vérifié** : aucune compilation Windhawk (impossible ici) ; l'index des likés n'a jamais
+tourné contre un vrai client Spotify — les deux chemins (`LibraryAPI.getTracks` et
+`/me/tracks`) sont supposés, pas constatés.
+
+**Incident** : un patch a écrit dans `dynamic-1.7.90.txt` au lieu du 1.7.91, dupliquant une clé
+YAML et laissant un CR parasite. Réparé par inversion exacte, les deux fichiers re-vérifiés. La
+règle qui en sort est en §3.
+
+**Prochaine action** : obtenir Q3 (compilation) puis envoyer la première PR au catalogue ; ou
+obtenir Q1/Q2 et fermer le décalage horizontal.
+
+---
+
+### 2026-12-29 — le dépôt GitHub existe, et où est quoi
+
+**Fait**
+
+- Dépôt `bearmxxn-oss/dynamic-notch` mis en place : `mods/dynamic-notch.wh.cpp`,
+  `extensions/` (vide, voir plus bas), `docs/{AI-README,CODE-GUIDE,NOTES}.md`,
+  `CHANGELOG.md`, `README.md`, `LICENSE` (MIT), `.gitattributes`, `.gitignore`.
+- `mods/dynamic-notch.wh.cpp` est la copie **octet pour octet** de `dynamic-1.7.91.txt`
+  (`cmp` identique, md5 `950b7fe7572b68023ce6738d441552c6`, 47 010 lignes CRLF). Le seul
+  changement est le nom : `.txt` → `.wh.cpp`. `.gitattributes` déclare `*.wh.cpp -text` pour
+  que git ne normalise jamais les fins de ligne, sur aucune plateforme.
+- `README.md` réécrit pour le dépôt : ce qu'est le mod, où est quoi, l'état, la
+  compilation, la vérification. `docs/NOTES.md` reste en français, le reste en anglais.
+
+**Vérifié** (sur la copie du dépôt, pas sur l'original)
+
+- 0 LF orphelin ; 47 010 lignes CRLF ; une seule ligne `// @version`, valeur `1.7.91`.
+- Le bloc de réglages parse : 9 groupes, dans l'ordre Gemini 32, Appearance 16, Themes 29,
+  Animations 13, Modules 28, Lyrics 13, Indicators 10, Behavior 6, Shortcuts 18 — 165 clés.
+- `Themes[0] = AccentColorMode` (`custom`, options `custom`/`auto`/`system`),
+  `Themes[1] = CustomAccentHex` (`#ffffff`), et les défauts compilés disent la même chose
+  (lignes 1614–1615 : `AccentMode::Custom`, `ColorF(0xffffff)`). La 1.7.91 est donc bien
+  celle qui est dans le dépôt.
+- Accolades et parenthèses : **0 et 0** après retrait des chaînes et des commentaires. Le
+  comptage naïf de `CODE-GUIDE` §10 affiche −1 et +6 sur ce fichier : ce sont des caractères
+  à l'intérieur de littéraux, pas un déséquilibre. Le contrôle naïf ne doit pas être lu comme
+  un échec — le raffiner plutôt que « réparer » le fichier.
+- Tous les repères de ligne de `AI-README` §4 tombent juste (1308, 1603, 1971, 2337, 2354,
+  2522, 5034, 6779, 6841, 16816, 17648, 37618, 38247, 45013, 46707, 46804, 46856).
+- Aucun secret en dur : pas de clé `AIza…`, pas de client secret, pas de clé privée. Le
+  client OAuth Drive et la clé Gemini sont des réglages, lus et stockés localement.
+- `PositionOverlayWindow` (6841) tel que décrit : `biasX` dans les deux cas centrés, puis
+  `offsetX`, puis `ResolveOffsetY`, puis le `Wh_Log` « Island position » une fois par valeur.
+
+**Non vérifié**
+
+- `quick-queue.js` (extension 3.4, ~1 197 lignes) **n'est pas dans le dépôt** : il n'a pas été
+  fourni cette session. `extensions/README.md` le dit à sa place. Rien de l'extension n'a donc
+  pu être relu, ni passé à `node --check`, ni à un harnais `vm`.
+- `repo/` décrit au 2026-11-10 (workflows release + catalogue, `bump.py`, `install.ps1`,
+  `bootstrap.ps1`, `manifest.json`) n'a pas été fourni non plus : il n'existe pas ici. Aucun
+  workflow n'a été inventé à sa place.
+- Aucune compilation Windhawk (impossible depuis ce poste). **Q3 reste sans réponse.**
+
+**Ceci contredit l'entrée du 2026-11-10** sur un point : le dépôt n'est plus « prêt » sous
+`repo/` avec son outillage ; il est en place, à plat, sans outillage de release. Rien n'a été
+supprimé — cet outillage n'est jamais arrivé.
+
+**Prochaine action** : importer `quick-queue.js` dans `extensions/`, puis répondre à Q1, Q2,
+Q3 (§1).
+
+---
+
+## 6. Prochaine action concrète
+
+1. Demander à l'utilisateur : **Q1, Q2, Q3** (§1). Une seule question à la fois si possible.
+2. Si Q3 = oui : première PR vers `ramensoftware/windhawk-mods` avec `repo/mods/dynamic-notch.wh.cpp`,
+   et confirmer que le `// @github` du fichier est bien le compte qui ouvre la PR.
+3. Si Q1 = une seule pilule et Q2 = 0 : `pairBiasX` se déclenche sans `secondary` — chercher
+   pourquoi `secondary` est non vide, pas la formule de centrage.

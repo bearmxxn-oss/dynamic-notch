@@ -1,0 +1,7 @@
+# The mod source is a single Windhawk .wh.cpp file whose every line ends CRLF, and the
+# project's checks count lone LFs after each edit. Git must never normalise it: -text keeps
+# the committed bytes and the checked-out bytes identical on every platform.
+*.wh.cpp -text
+
+# Documentation and changelog are plain UTF-8 with LF.
+*.md text eol=lf
