@@ -10,10 +10,10 @@ Written for `dynamic-1.7.91.txt` + `quick-queue.js` (extension 3.4).
 > **What is actually in this repository, as of 2026-12-29.** The mod is
 > `mods/dynamic-notch.wh.cpp`, 1.7.91, byte for byte — only the name differs from the `.txt`
 > this document was written against. The extension is `extensions/quick-queue.js` and it is
-> **3.3**, 1,046 lines: the file that arrived is *not* the 3.4 described in §9, so the taste
-> index, its weights and `__quickQueue.taste()` are documented work that is not in the tree.
-> The `VERSION` constant in the extension is the authority over any sentence here. Paths in
-> this document are relative to the repository root.
+> **3.4**, 1,197 lines, which is what §9 describes. Both arrived as `.txt` and were renamed;
+> their bytes are unchanged. The `VERSION` constant in the extension and the `@version` line in
+> the mod are the authority over any sentence here. Paths in this document are relative to the
+> repository root.
 
 ---
 

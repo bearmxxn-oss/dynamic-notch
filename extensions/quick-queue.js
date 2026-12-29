@@ -14,7 +14,7 @@
     "use strict";
 
     const TAG = "[quick-queue]";
-    const VERSION = "3.3";
+    const VERSION = "3.4";
     const log = (...args) => console.log(TAG, ...args);
 
     // ── the queue itself ────────────────────────────────────────────────────
@@ -600,6 +600,129 @@
         return "";
     }
 
+    // ── what the user actually listens to ───────────────────────────────────
+    // "starlight" is two different songs, and the scorer above has no way to choose between
+    // them: an exact name match on both candidates is a tie, and a tie was broken by
+    // whichever the API happened to list first. That is how the Superman Lovers beat Muse.
+    //
+    // What breaks it is the user's own library. A track they liked, or an artist that keeps
+    // coming back in their liked songs, is almost always the one they meant. The index is
+    // built once in the background, hourly, from Liked Songs -- title and artist, nothing
+    // else -- and it never leaves the client: no request of our own, the paging goes
+    // through the session the player already has.
+    const TASTE_TTL_MS = 60 * 60 * 1000;
+    const TASTE_PAGES = 10;              // the ten newest pages of 100, which is plenty
+    const TASTE_PAGE_SIZE = 100;
+    let taste = emptyTaste();
+
+    function emptyTaste() {
+        return {
+            pairs: new Set(),            // "title|artist" of a liked track
+            titles: new Set(),           // titles liked, whatever the artist
+            artists: new Map(),          // artist -> how many liked tracks carry it
+            size: 0,
+            built: 0,
+            source: "",
+        };
+    }
+
+    function tasteRemember(index, entries) {
+        for (const entry of entries) {
+            const name = normalizeText(entry.name);
+            if (!name) continue;
+            index.titles.add(name);
+            const artist = normalizeText(entry.artist);
+            if (artist) {
+                index.pairs.add(`${name}|${artist}`);
+                for (const part of artist.split(",").map((piece) => piece.trim()).filter(Boolean)) {
+                    index.artists.set(part, (index.artists.get(part) || 0) + 1);
+                }
+            }
+            index.size += 1;
+        }
+    }
+
+    // Two ways in, because the liked collection is not exposed the same way in every build:
+    // LibraryAPI.getTracks is the client's own paging, /me/tracks through CosmosAsync is the
+    // same thing over the session token. Both stay silent when they fail -- an empty index
+    // only means the old behaviour, never a message on screen.
+    async function likedPage(offset) {
+        const P = Spicetify.Platform || {};
+        try {
+            if (P.LibraryAPI?.getTracks) {
+                const chunk = await P.LibraryAPI.getTracks({
+                    offset,
+                    limit: TASTE_PAGE_SIZE,
+                    uri: collectionUri(),
+                });
+                const items = chunk?.items || chunk?.contents?.items || chunk?.tracks?.items || [];
+                if (items.length) return items;
+            }
+        } catch (err) {
+            log("liked songs unreadable through LibraryAPI", err);
+        }
+        try {
+            const chunk = await Spicetify.CosmosAsync?.get?.(
+                `https://api.spotify.com/v1/me/tracks?limit=${TASTE_PAGE_SIZE}&offset=${offset}`
+            );
+            const items = chunk?.items || [];
+            if (items.length) return items;
+        } catch (err) {
+            log("liked songs unreadable through /me/tracks", err);
+        }
+        return [];
+    }
+
+    async function buildTaste() {
+        if (taste.built && Date.now() - taste.built < TASTE_TTL_MS) return taste;
+        const started = Date.now();
+        const index = emptyTaste();
+        let read = 0;
+        for (let page = 0; page < TASTE_PAGES; page += 1) {
+            const items = await likedPage(page * TASTE_PAGE_SIZE);
+            if (!items.length) break;
+            // collectTracks already knows how to name a track whatever shape the page has.
+            tasteRemember(index, collectTracks(items, 0, []));
+            read += items.length;
+            if (items.length < TASTE_PAGE_SIZE) break;
+        }
+        // A failed read leaves the previous index alone rather than emptying it.
+        if (index.size) taste = index;
+        taste.built = Date.now();
+        taste.source = index.size ? "liked songs" : taste.source || "unavailable";
+        log(`taste: ${taste.size} liked track(s), ${taste.artists.size} artist(s), ${Date.now() - started} ms`);
+        return taste;
+    }
+
+    // How much a candidate looks like something the user already chose once. Zero is the
+    // normal answer and changes nothing.
+    function affinityOf(track) {
+        if (!taste.size || !track) return 0;
+        const name = normalizeText(track.name);
+        if (!name) return 0;
+        const artist = normalizeText(track.artist);
+        if (artist && taste.pairs.has(`${name}|${artist}`)) return 240;   // that very track
+        let best = 0;
+        for (const part of artist.split(",").map((piece) => piece.trim()).filter(Boolean)) {
+            const count = taste.artists.get(part) || 0;
+            if (count) best = Math.max(best, Math.min(80, 24 + count * 4));  // that artist, again and again
+        }
+        if (best) return best;
+        if (taste.titles.has(name)) return 40;   // liked, under another spelling of the artist
+        return 0;
+    }
+
+    // The index is worth having before the first command, not inside the first command:
+    // building it during a search would add a second to every "qs". Eight seconds after the
+    // client is up is early enough to be invisible, late enough not to fight the boot.
+    function startTaste() {
+        const refresh = () => {
+            buildTaste().catch((err) => log("taste build failed", err));
+        };
+        setTimeout(refresh, 8000);
+        setInterval(refresh, TASTE_TTL_MS);
+    }
+
     // Walk anything -- GraphQL, REST, an object a build invents later -- and keep every
     // track it can name, rather than the first string that looks like a URI.
     function collectTracks(value, depth, out) {
@@ -631,9 +754,25 @@
         const wantedTokens = wanted.split(" ").filter(Boolean);
         const nameTokens = new Set(name.split(" ").filter(Boolean));
         for (const token of wantedTokens) if (nameTokens.has(token)) score += 12;
+        // Naming the artist is the strongest thing the user can say, and it has to outrank
+        // the library: "starlight muse" is Muse even if half their liked songs happen to be
+        // someone else's Starlight.
         if (artist) {
-            for (const token of wantedTokens) if (artist.includes(token)) score += 18;
+            const artistWords = new Set(artist.split(" ").filter(Boolean));
+            let named = false;
+            for (const token of wantedTokens) {
+                if (!artistWords.has(token)) continue;
+                score += 18;
+                if (token.length > 2) named = true;
+            }
+            // Whole words, not substrings: "muse" must not match "museum". And naming the
+            // artist has to outrank the library, or "starlight muse" would come back as
+            // whoever the user happened to like more.
+            if (named) score += 240;
         }
+        // The library only breaks ties or lifts a real name match; it never rescues a
+        // candidate that has nothing to do with what was asked.
+        if (score >= MIN_SCORE) score += affinityOf(track);
         return score;
     }
 
@@ -660,8 +799,12 @@
         }
         const seen = new Set();
         const unique = tracks.filter((t) => (seen.has(t.uri) ? false : (seen.add(t.uri), true)));
+        const affinity = affinityOf(best);
+        const why = !affinity ? "name match"
+            : affinity >= 240 ? "in liked songs"
+            : "liked artist";
         log("search picked", best.name || "(no name)", "-", best.artist || "(no artist)",
-            "of", unique.length, "candidate(s)");
+            "of", unique.length, "candidate(s),", why);
         return best;
     }
 
@@ -993,6 +1136,7 @@
         const parts = [
             ["row buttons", startRowButtons],
             ["bridge", startBridge],
+            ["taste", startTaste],
         ];
         for (const [name, fn] of parts) {
             try {
@@ -1027,6 +1171,13 @@
         processRow: (element) => processRow(element),
         queued: () => [...queuedUris()],
         stats: () => ({ ...stats }),
+        taste: () => ({
+            tracks: taste.size,
+            artists: taste.artists.size,
+            source: taste.source,
+            built: taste.built,
+        }),
+        rebuildTaste: () => buildTaste(),
         tracksOf: (uri) => tracksOf(uri),
         pushLyrics: (force) => reportLyrics(force !== false),
         lyricsStatus: () => lyricsStatus,

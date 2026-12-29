@@ -1,8 +1,8 @@
 # The Spicetify extension
 
-`quick-queue.js` lives here: one IIFE, no build step, no dependencies, no settings screen and
-no toast. It does two things — injects one queue button into each track row, and serves the mod
-over the loopback bridge (verbs `play`, `queue`, `queskip`, `liked`, `lyrics`).
+`quick-queue.js` — **3.4**, 1,197 lines — one IIFE, no build step, no dependencies, no settings
+screen and no toast. It does two things: injects one queue button into each track row, and
+serves the mod over the loopback bridge (verbs `play`, `queue`, `queskip`, `liked`, `lyrics`).
 
 Install:
 
@@ -12,42 +12,59 @@ spicetify config extensions quick-queue.js
 spicetify apply
 ```
 
-## Which version is in the tree
+The `VERSION` constant in the file is the authority on what is in it. It says `3.4`, which is
+the version `CHANGELOG.md` and `docs/AI-README.md` §9 describe.
 
-**3.3**, 1,046 lines. Not 3.4.
+## What 3.4 added over 3.3
 
-The changelog's "Extension 3.4" section and `docs/AI-README.md` §9 describe 3.4, which adds the
-Liked Songs taste index: an index of up to 1,000 liked tracks rebuilt hourly, the `+240` /
-`+24…+80` / `+40` tie-break weights, the reason in the pick log, and the `__quickQueue.taste()`
-and `rebuildTaste()` handles. **None of that is in this file.** What is here is the 3.3 scorer:
-`scoreTrack` (exact `+100`, request-contains-name `+55`, name-contains-request `+80`, shared word
-`+12`, artist word `+18`), the `MIN_SCORE = 12` floor, and a pick log that reads
-`search picked … of N candidate(s)` without naming the library.
+The Liked Songs taste index, 154 lines and one reason: `qs starlight` was queueing the Superman
+Lovers because two exact name matches were a tie and the tie fell to Spotify's order.
 
-Until the 3.4 file is dropped in here, the repository is one version behind what the documents
-describe. The version constant in the file is the authority: `VERSION = "3.3"`.
+- Up to ten pages of 100 liked tracks, title and artist only, read through
+  `LibraryAPI.getTracks` with `/me/tracks` as the second route; rebuilt hourly, first attempt
+  eight seconds after start. Nothing leaves the client and there is no new permission.
+- Weights: a liked pair `+240`, a liked artist `+24 + 4 × count` capped at `+80`, a liked title
+  under another artist `+40`.
+- The library can only lift a candidate that already passed `MIN_SCORE`, so an unknown title
+  still answers "nothing found".
+- An artist the user *names* now matches whole words (`muse` no longer matches `museum`) and is
+  worth `+240`, which outranks the library: `starlight muse` is Muse.
+- The pick log names its reason, and `__quickQueue.taste()` / `rebuildTaste()` expose the index.
 
 ## Verified, and how
 
 - `node --check extensions/quick-queue.js` — parses.
-- A one-off `vm` smoke test against a fake client (not the project's 13-case harness, which was
-  not supplied): the module evaluates, registers its `load` listener, logs `waiting for
-  PlayerAPI`, starts when `PlayerAPI` appears, logs `v3.3 ready`, exposes `window.__quickQueue`,
-  and `strip("qs starlight")` returns `starlight`. No uncaught error.
-- The wire format was read against the mod's own router (`mods/dynamic-notch.wh.cpp`, line
-  38099): `GET /ping` must answer `app: "dynamic-notch"`, `GET /next` returns
-  `{id, verb, target}`, `POST /result` takes `{id, ok, message}`, `POST /state` and
-  `POST /lyrics` take the bodies this file sends. All four routes and all five verbs match.
+- A `vm` check against a fake client (not the project's 13-case harness, which was never
+  supplied) reproduces the case the changelog claims 3.4 fixes, with Spotify's reply listing
+  the Superman Lovers first and the Muse track in the liked set:
+
+  ```
+  taste index                  : {"tracks":3,"artists":2,"source":"liked songs"}
+  search 'starlight'           : Muse                (log: picked … in liked songs)
+  search 'starlight superman'  : The Superman Lovers (naming the artist outranks the library)
+  search of nonsense           : null                ("nothing found", the library does not rescue it)
+  ```
+
+  The module also logs `v3.4 ready`, exposes `window.__quickQueue`, and throws nothing.
+- The wire format was read on both sides: `GET /ping` must answer `app: "dynamic-notch"`,
+  `GET /next` returns `{id, verb, target}`, `POST /result` takes `{id, ok, message}`,
+  `POST /state` and `POST /lyrics` take the bodies this file sends. All four routes and all five
+  verbs match the mod's router at `mods/dynamic-notch.wh.cpp` line 38099.
 
 ## Not verified
 
-Nothing here has run inside a real Spotify client. The row button, the React-fibre URI read and
-every `Spicetify.*` call remain guesses at surfaces this machine cannot see — the same position
-the changelog records for 3.0 through 3.4.
+Nothing here has run inside a real Spotify client. The row button, the React-fibre URI read,
+the shape of `LibraryAPI.getTracks` on a real build and every `Spicetify.*` call remain guesses
+at surfaces this machine cannot see — the same position the changelog records for 3.0 through
+3.4. In particular, how the liked collection is paged is *supposed*, not observed.
 
-## Leftovers worth knowing about
+## Two things left alone on purpose
 
-`rawKeyHandler`, `contextItem`, `topbarButton`, `settingsItem`, `PLUS_ICON`, `lastPointer` and
-`ID_RE` are each declared and never read — the remains of the hotkey, the right-click entry, the
-top-bar button and the profile-menu settings that 3.0 removed, along with their section headers.
-They are inert, and they were left alone: removing them is a change, not an import.
+- `rawKeyHandler`, `contextItem`, `topbarButton`, `settingsItem`, `PLUS_ICON`, `lastPointer` and
+  `ID_RE` are each declared and never read — the remains of the hotkey, the right-click entry,
+  the top-bar button and the profile-menu settings that 3.0 removed, along with their section
+  headers. They are inert, and they are in the shipped 3.4 as well.
+- The reason string in the pick log has three cases but two answers: `affinity >= 240` reports
+  `in liked songs` and everything else above zero reports `liked artist`, so a liked *title*
+  under another artist (`+40`) is logged as `liked artist`. The score is right; the word is
+  loose. Fixing it is a change to the extension, not a description of it.

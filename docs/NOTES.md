@@ -28,6 +28,8 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
   n'y est pas encore. Détail en §5.
 - **2026-12-29 (2)** — `quick-queue.js` est arrivé, mais c'est la **3.3**, 1 046 lignes :
   l'index des likés de la 3.4 n'y est pas. Voir §5, dernière entrée.
+- **2026-12-29 (3)** — le bon fichier est arrivé : `quick-queue.js` est la **3.4**, 1 197 lignes,
+  index des likés compris. Le dépôt et les documents sont d'accord. Voir §5.
 
 ---
 
@@ -245,6 +247,69 @@ candidate(s)` sans nommer la bibliothèque.
 
 **Prochaine action** : récupérer le vrai fichier 3.4 (ou me dire que la 3.3 est la version
 courante et que la 3.4 a été perdue), puis Q1/Q2/Q3 (§1).
+
+---
+
+### 2026-12-29 (3) — la 3.4 est arrivée, et elle fait ce que le changelog dit
+
+**Fait**
+
+- `extensions/quick-queue.js` remplacé par la **3.4** : copie octet pour octet de
+  `quick-queue-2.txt` (md5 `3973c664750e77aa86fe9fe36631a0ef`, 1 197 lignes, LF, aucune ligne
+  CR). Seul le nom change.
+- Le delta contre la 3.3 est exactement celui que le changelog décrit : **+154 / −3**, et les
+  ajouts sont `emptyTaste`, `tasteRemember`, `likedPage`, `buildTaste`, `affinityOf`,
+  `startTaste`, les mots entiers pour l'artiste (`muse` ≠ `museum`), le `+240` d'un artiste
+  nommé, l'affinité conditionnée par `MIN_SCORE`, la raison dans le journal du choix,
+  `["taste", startTaste]` dans `start()`, et `__quickQueue.taste()` / `rebuildTaste()`.
+- `extensions/README.md` réécrit pour la 3.4 (ce que la 3.3 n'avait pas, ce qui a été vérifié,
+  ce qui ne l'a pas été). `README.md` et `docs/AI-README.md` repassent en 3.4.
+
+**Vérifié**
+
+- `node --check` : parse.
+- Vérification `vm` sur un faux client, calquée sur le cas que la 3.4 existe pour corriger, et
+  avec la réponse de Spotify qui liste **le Superman Lovers en premier** et le Muse dans les
+  likés :
+  - `taste()` → `{tracks: 3, artists: 2, source: "liked songs"}` ;
+  - `search("starlight")` → **Muse**, journal `search picked Starlight - Muse of 2
+    candidate(s), in liked songs` ;
+  - `search("starlight superman")` → **The Superman Lovers**, c'est-à-dire que nommer
+    l'artiste bat la bibliothèque ;
+  - `search("zzzz nothing like this")` → `null`, la bibliothèque ne sauve pas un candidat
+    hors sujet ;
+  - `v3.4 ready`, `window.__quickQueue` exposé, **0 erreur**.
+- Le protocole est inchangé : mêmes quatre routes (`/ping`, `/next`, `/result`, `/state`,
+  `/lyrics`) et les cinq verbes, toujours conformes au routeur du mod (l. 38099).
+
+**Trouvé en passant, non corrigé**
+
+- **La raison du choix n'a que deux mots pour trois cas.** `affinity >= 240` → `in liked
+  songs`, tout le reste au-dessus de zéro → `liked artist`. Donc un **titre** liké porté par
+  un autre artiste (`+40`) est journalisé `liked artist`. C'est visible dans la vérification
+  ci-dessus : le Superman Lovers ressort avec `liked artist` alors que c'est un titre liké, pas
+  un artiste. Le score est bon, le mot est faux. Corriger, c'est modifier l'extension — donc
+  une version, pas une description.
+- **Les résidus d'avant 3.0 sont dans la 3.4 expédiée aussi** (`rawKeyHandler`, `contextItem`,
+  `topbarButton`, `settingsItem`, `PLUS_ICON`, `lastPointer`, `ID_RE`, et leurs titres de
+  section). La 3.3 n'y était pour rien : ce n'était pas un fichier abîmé.
+- Le `/ping` du mod annonce toujours `"version":"1.7.83"` sous `@version 1.7.91` (l. 38104).
+  Inchangé, toujours pas touché, toujours à faire avec une version et un changelog.
+
+**Ceci corrige l'entrée précédente** (2026-12-29 (2)) sur un point : la 3.3 n'était pas un
+recul de version ni une perte, c'était le mauvais fichier au moment de l'envoi. Les deux
+fichiers ont existé et le second est celui du client. L'entrée reste, elle n'est pas réécrite.
+
+**Non vérifié**
+
+- Rien n'a tourné dans un vrai Spotify : le bouton de ligne, la lecture de l'URI par la fibre
+  React, et surtout **la forme exacte de `LibraryAPI.getTracks`** (`items` / `contents.items` /
+  `tracks.items`) restent supposées. Le second chemin, `/me/tracks`, n'a pas été exercé non
+  plus.
+- Aucune compilation Windhawk. Q3 toujours sans réponse.
+
+**Prochaine action** : Q1, Q2, Q3 (§1). Puis, si le client se comporte comme la vérification,
+la première PR au catalogue.
 
 ---
 
