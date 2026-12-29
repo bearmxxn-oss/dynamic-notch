@@ -1,7 +1,7 @@
 # The Spicetify extension
 
-`quick-queue.js` — **3.4**, 1,197 lines — one IIFE, no build step, no dependencies, no settings
-screen and no toast. It does two things: injects one queue button into each track row, and
+`quick-queue.js` — **3.5**, one IIFE, no build step, no dependencies, no settings screen and no
+toast. It does two things: injects one queue button into each track row, and
 serves the mod over the loopback bridge (verbs `play`, `queue`, `queskip`, `liked`, `lyrics`).
 
 Install:
@@ -13,7 +13,23 @@ spicetify apply
 ```
 
 The `VERSION` constant in the file is the authority on what is in it. It says `3.4`, which is
-the version `CHANGELOG.md` and `docs/AI-README.md` §9 describe.
+the version `CHANGELOG.md` describes; the scoring half is still the 3.4 `docs/AI-README.md` §9
+writes down.
+
+## What 3.5 changed
+
+One thing, in the row: **which side of the tick the queue button appears on**.
+
+The trailing cell of a row holds the tick, then the "more" menu. The button used to be inserted
+before *the last button in the row*, which is the "more" menu — so it landed between the tick and
+the "&#8943;", on the hovered row the duration stopped lining up with the durations below it. It
+is inserted before the tick now, inside the same cell and on its left, with the gap on its own
+right so nothing to the right moves.
+
+What decides the anchor, in order: a button carrying `aria-checked`; a button whose label says
+like/save; the element immediately before the "more" menu. The rightmost candidate wins, because
+a row in selection mode also carries an `aria-checked` checkbox in the index cell and taking the
+first match threw the button to the far left of the row.
 
 ## What 3.4 added over 3.3
 
@@ -34,6 +50,25 @@ Lovers because two exact name matches were a tie and the tie fell to Spotify's o
 ## Verified, and how
 
 - `node --check extensions/quick-queue.js` — parses.
+- The placement, on a real DOM (jsdom) rather than a hand-rolled fake, across five row shapes: a
+  playlist row with a select-mode checkbox, a tick that is a plain `<button>`, a search result
+  with a like button and no "more" menu, a row whose tick is a marked `<div>` (the reported
+  shape), and a row with only the "more" menu.
+
+  ```
+  PASS  playlist row, select-mode checkbox   [queue] tick more   duration untouched
+  PASS  tick is a plain button               [queue] tick more   duration untouched
+  PASS  search result, like button only      [queue] tick        duration untouched
+  PASS  tick is a marked div (reported)      [queue] tick more   duration untouched
+  PASS  only the more menu                   [queue] more        duration untouched
+  ```
+
+  Each row is also processed twice: the second pass does not move the button. **Run against
+  3.4, the same harness fails two of the five** — `tick [queue] more` on the reported shape, and
+  `[queue] cb` in the index cell when a select-mode checkbox is present — which is the proof that
+  the harness can fail before it is believed.
+- The scorer is unchanged: the same three searches answer what they answered in 3.4 (`starlight`
+  → Muse, `starlight superman` → the Superman Lovers, nonsense → nothing).
 - A `vm` check against a fake client (not the project's 13-case harness, which was never
   supplied) reproduces the case the changelog claims 3.4 fixes, with Spotify's reply listing
   the Superman Lovers first and the Muse track in the liked set:
@@ -53,10 +88,12 @@ Lovers because two exact name matches were a tie and the tie fell to Spotify's o
 
 ## Not verified
 
-Nothing here has run inside a real Spotify client. The row button, the React-fibre URI read,
-the shape of `LibraryAPI.getTracks` on a real build and every `Spicetify.*` call remain guesses
-at surfaces this machine cannot see — the same position the changelog records for 3.0 through
-3.4. In particular, how the liked collection is paged is *supposed*, not observed.
+Nothing here has run inside a real Spotify client. The row's shape in Spotify's build is
+inferred from a screenshot, not read out of the DOM — so 3.5's four rules are what the button
+falls back through, not a claim about which one fires in your build. The React-fibre URI read,
+the shape of `LibraryAPI.getTracks`' reply and every `Spicetify.*` call remain guesses at
+surfaces this machine cannot see. In particular, how the liked collection is paged is
+*supposed*, not observed.
 
 ## Two things left alone on purpose
 

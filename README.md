@@ -16,7 +16,7 @@ Spicetify extension.
 | Path | What it is |
 | :--- | :--- |
 | `mods/dynamic-notch.wh.cpp` | the mod, 47,010 lines, `@version 1.7.91`, every line CRLF |
-| `extensions/quick-queue.js` | the Spicetify extension, **3.4**, 1,197 lines — see `extensions/README.md` |
+| `extensions/quick-queue.js` | the Spicetify extension, **3.5** — see `extensions/README.md` |
 | `CHANGELOG.md` | every version since 1.7.9, newest first |
 | `docs/CODE-GUIDE.md` | how the machinery is built: tool-mod pattern, threads, state, layout, bridges |
 | `docs/AI-README.md` | what to do and what not to touch, the line map, the open work |
@@ -29,9 +29,10 @@ The file is named `.wh.cpp` on purpose: it is the file Windhawk compiles. It arr
 
 - **Mod 1.7.91** — the accent colour settings are the first two entries of `Themes` and default
   to custom `#ffffff`, not the Windows device accent.
-- **Extension 3.4** — Liked Songs break search ties (a liked pair `+240`, a liked artist
-  `+24…+80`, a liked title `+40`), while an artist you name still wins by whole words. The index
-  is local, hourly, and `__quickQueue.taste()` / `rebuildTaste()` expose it.
+- **Extension 3.5** — the queue button sits on the left of the tick inside the row's actions
+  cell, so a hovered row no longer drags its duration out of column. The 3.4 scoring is
+  untouched: Liked Songs break search ties (a liked pair `+240`, a liked artist `+24…+80`, a
+  liked title `+40`), while an artist you name still wins by whole words.
 - **Open, blocking:** the island's horizontal offset. Instrumented in 1.7.90, waiting on two
   answers: is one pill or two on screen when it drifts, and what is *Horizontal offset* set to.
   The centring formula is correct; do not patch it blind.
@@ -79,7 +80,9 @@ The import of 3.4 was checked with `node --check` and a `vm` run against a fake 
 reproduces the case 3.4 exists for: with Spotify listing the Superman Lovers first and the Muse
 track in the liked set, `search("starlight")` picks Muse, `search("starlight superman")` picks the
 Superman Lovers, and an unknown title still answers nothing. **Not** against a real client, and
-not with the project's 13-case harness, which was not supplied.
+not with the project's 13-case harness, which was not supplied. The 3.5 placement was checked
+on a real DOM (jsdom) across five row shapes, and the same harness was run against 3.4 first to
+watch it fail.
 
 ## Licence
 

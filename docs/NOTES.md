@@ -32,6 +32,8 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
   index des likés compris. Le dépôt et les documents sont d'accord. Voir §5.
 - **2026-12-29 (4)** — tag `v1.7.91` posé (release sans asset, voir §5) : l'archive du tag est le
   lien de téléchargement direct, vérifiée octet pour octet.
+- **2026-12-29 (5)** — extension **3.5** : le bouton de file passe à gauche du ✓ au lieu de sa
+  droite. Vérifié sur un vrai DOM (jsdom), et la même vérification échoue sur la 3.4.
 
 ---
 
@@ -51,6 +53,15 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
 
 > Chronologique inversé. Chaque entrée : la décision, puis la raison — pas l'inverse.
 
+- **2026-12-29 — À la fin d'une tâche : le lien du fichier touché, et lui seul.**
+  Mod touché → lien **raw** (« pour le voir en raw »). Extension touchée → lien de
+  **téléchargement**. Jamais le lien de l'autre fichier : « si t'as bossé seulement sur le
+  dynamic notch, pas besoin de m'envoyer le lien pour le quick-queue ». Et un mail à chaque
+  tâche finie, parce que les notifications d'Arena ne lui arrivent pas.
+  Ceci complète l'entrée du même jour plus bas : le seul lien qui télécharge vraiment est
+  l'archive du dépôt, donc pour l'extension on envoie le raw (clic droit → enregistrer) avec
+  l'archive en repli. Un téléchargement par fichier demanderait un asset de release, impossible
+  d'ici.
 - **2026-12-29 — Chaque tâche finie rend un mail, la PR, et un lien qui télécharge.**
   L'utilisateur ne voit pas les notifications d'Arena : sans mail, une tâche finie ressemble à
   une tâche en cours. Et un fichier à récupérer doit arriver par un lien qui télécharge, pas par
@@ -349,6 +360,58 @@ la première PR au catalogue.
   n'existe ici : ne pas promettre ces URL.
 
 **Prochaine action** : Q1, Q2, Q3 (§1).
+
+### 2026-12-29 (5) — extension 3.5 : le bouton à gauche du ✓
+
+**Le symptôme, dans ses mots** : « le bouton est sensé être sur la gauche et pas la droite,
+sinon ça casse l'alignement du temps avec la rangée du temps ». La capture montre, sur la
+rangée survolée, `5:00` · `✓` · *notre bouton* · `⋯`, et l'heure décalée par rapport aux
+rangées voisines.
+
+**La cause** : `processRow` insérait avant **le dernier `<button>` de la rangée**, donc avant le
+menu « ⋯ », et non avant le ✓. Le bouton atterrissait entre les deux, dans la cellule de fin, du
+côté où l'heure est alignée. Le ✓ de cette vue n'est pas un `<button>` : aucune des deux règles
+d'ancre ne pouvait le voir.
+
+**Fait** (`extensions/quick-queue.js`, version `3.5`)
+
+- `findQueueAnchor(row)` remplace la recherche inline : 1) dernier `<button>` portant
+  `aria-checked` (le plus à droite, pas le premier — une rangée en mode sélection a aussi une
+  case à cocher `aria-checked` dans la cellule d'index), 2) dernier `<button>` dont le libellé dit
+  like/save, 3) sinon l'élément juste avant le menu « ⋯ » **dans la même cellule** — c'est ce cas
+  qui règle la capture —, 4) sinon le dernier bouton.
+- L'insertion reste `insertBefore`, donc le bouton est à gauche de l'ancre et la marge de 12 px
+  est de son côté droit : rien à sa droite ne bouge.
+- `CHANGELOG.md` gagne `## Extension 3.5` en tête ; `extensions/README.md` et `README.md` suivent.
+
+**Vérifié** — vrai DOM (jsdom 31, installé dans `/tmp`, pas dans le dépôt), cinq formes de
+rangée, deux passes chacune :
+
+```
+PASS  playlist + case de sélection      [queue] tick more   cellule durée intacte
+PASS  ✓ en <button> simple              [queue] tick more   cellule durée intacte
+PASS  recherche, like seul              [queue] tick        cellule durée intacte
+PASS  ✓ en <div> marqué (la capture)    [queue] tick more   cellule durée intacte
+PASS  menu « ⋯ » seul                   [queue] more        cellule durée intacte
+```
+
+**Et le harnais sait échouer** : lancé sur la 3.4, il donne `tick [queue] more` sur la forme de
+la capture, et `[queue] cb` dans la cellule d'index quand la case de sélection est là — deux
+échecs sur cinq. C'est ce qui autorise à croire les cinq PASS.
+
+**Non-régression** : le scorer et l'index des likés rendent exactement les mêmes réponses qu'en
+3.4 (`starlight` → Muse, `starlight superman` → The Superman Lovers, du bruit → `null`).
+
+**Non vérifié**
+
+- Le vrai client. La forme de la rangée est déduite d'une capture, pas lue dans le DOM de
+  Spotify : les quatre règles ci-dessus sont l'ordre de repli, pas une affirmation sur celle qui
+  se déclenche chez lui. Si le bouton n'est toujours pas à gauche, ce qu'il faut, c'est
+  `__quickQueue.processRow(row)` puis regarder la cellule dans l'inspecteur — ou me dire laquelle
+  des quatre formes s'affiche.
+- Aucune compilation Windhawk (le mod n'a pas bougé). Q3 toujours sans réponse.
+
+**Prochaine action** : qu'il regarde une rangée survolée ; puis Q1/Q2/Q3 (§1).
 
 ---
 

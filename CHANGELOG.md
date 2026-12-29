@@ -1,5 +1,14 @@
 # Dynamic Notch - changelog
 
+## Extension 3.5
+
+- **The queue button sat on the right of the tick, and that is what pushed the time out of its column.** The trailing cell of a row holds the tick and then the "more" menu; the button was inserted before *the last button it could find*, which is the "more" menu, so it landed between the tick and the "&#8943;" -- on the row under the pointer the duration no longer lined up with the durations below it. It is inserted before the tick now, inside the same cell and on its left, with the 12px gap on its own right, so nothing to the right of the button moves.
+- **The anchor is chosen by what the row calls itself, in a fixed order:** a button carrying `aria-checked`, then a button whose label says like/save, then the element immediately before the "more" menu when neither exists. That last one is the case that was reported: the tick there is not a `<button>` at all, just a marked element, which is why every earlier rule missed it and only the "more" menu was left to anchor on.
+- **The rightmost candidate wins.** A row in selection mode also carries an `aria-checked` checkbox in the index cell, and taking the first match put the queue button at the far left of the row instead of next to the tick. The harness shows 3.4 doing exactly that.
+- Verified on a real DOM (jsdom) across five row shapes: a playlist row with a select-mode checkbox, a tick that is a plain `<button>`, a search result with a like button and no "more" menu, a row whose tick is a marked `<div>`, and a row with only the "more" menu. In all five the queue button ends up as the first child of the actions cell, the duration cell is byte-for-byte untouched, and a second pass does not move it. The same harness against 3.4 fails two of the five, one of them the reported shape, which is why it was kept.
+- The scorer and the Liked Songs index are untouched: same three searches, same picks, same reasons.
+- Not verified: the real client. The shape of the row is inferred from a screenshot, not read out of Spotify's DOM, so the four rules above are what the button falls back through, not a claim about which one fires in your build.
+
 ## Extension 3.4
 
 - **"starlight" is two songs, and the wrong one kept winning.** Muse and the Superman Lovers are both an exact name match, so the scorer had a tie -- and a tie was broken by position, which is Spotify's order. `qs starlight` queued the Superman Lovers.
