@@ -2,7 +2,7 @@
 // @id              dynamic-notch
 // @name            Dynamic Notch
 // @description     A living, breathing pill overlay for Windows: the music you are playing and its lyrics, the weather, the machine underneath, the files you drop on it and Siri AI, in one island at the top of the screen.
-// @version         1.7.96
+// @version         1.7.97
 // @author          mxxnbear
 // @include         windhawk.exe
 // @compilerOptions -lole32 -loleaut32 -lshcore -ld2d1 -ldwrite -ldwmapi -lgdi32 -luser32 -lshell32 -lruntimeobject -lwindowscodecs -lsetupapi -lwinhttp -lpdh -lwinmm -lcomdlg32 -lws2_32 -lcrypt32 -lbcrypt -ladvapi32
@@ -37657,11 +37657,11 @@ std::wstring SiriPlaySpotifyTrack(const std::wstring& rawQuery,
 constexpr int    kBridgePortTries    = 4;      // 8842, 8843, 8844, 8845
 constexpr double kBridgeAliveSeconds = 6.0;    // "connected" = heard within this window
 constexpr double kBridgeAckSeconds   = 2.5;    // how long a tag waits for the answer
-// A queue command is not a read. The extension polls every 800 ms, then searches Spotify,
-// then -- for "queskip" -- waits up to 1.5 s for the track to reach the head of the queue
-// before skipping. 2.5 s ran out on most of them while the command itself went through, so
-// the island said "nothing was added" about a track that was already in the queue.
-constexpr double kBridgeQueueAckSeconds = 8.0;  // queue / queskip, which search first
+// A queue command is not a read, and its answer does not come back in reply time: the
+// extension polls every 800 ms, then searches Spotify, then -- for "queskip" -- waits up to
+// 1.5 s for the track to reach the head of the queue. So the queue tag hands the verb over
+// and returns, and the verdict gets this window on a thread of its own.
+constexpr double kBridgeQueueAckSeconds = 8.0;  // how long the late queue verdict waits
 constexpr double kBridgeCommandLife  = 25.0;   // an unread command is dropped after this
 
 struct SiriBridgeCommand {
@@ -38408,7 +38408,8 @@ std::wstring SiriSpotifyQueue(const std::wstring& rawQuery, const char* verb) {
         std::thread([id, queryCopy, skip, fr]() {
             bool answered = false;
             std::wstring verdict;
-            for (int slice = 0; slice < 80; ++slice) {
+            const int slices = static_cast<int>(kBridgeQueueAckSeconds * 10.0);
+            for (int slice = 0; slice < slices; ++slice) {
                 if (WaitForSingleObject(g_stopEvent, 0) != WAIT_TIMEOUT) return;
                 verdict = SiriBridgeWaitFor(id, 0.1, &answered);
                 if (answered) break;

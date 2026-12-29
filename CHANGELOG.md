@@ -1,5 +1,17 @@
 # Dynamic Notch - changelog
 
+## 1.7.97
+
+- **The warning clang prints on every build is gone.** 1.7.96 took the queue's wait out of the
+  reply path, which left `kBridgeQueueAckSeconds` declared and read by nobody:
+  `-Wunused-const-variable`, line 37664. The detached watcher now counts its 100 ms slices from
+  that constant instead of the literal `80`, so the eight seconds are named in one place and the
+  warning is gone because the number is used again.
+- Nothing else moved: same eight seconds, same messages, same file.
+- Verified: 47,210 lines all CRLF, no lone LF, and every punctuation count identical to 1.7.96
+  plus the one parenthesis pair the `static_cast` adds. The warning came from a real build;
+  whether it is the only one, this sandbox cannot say.
+
 ## 1.7.96
 
 - **Asking for a track no longer stalls the island.** The queue tag waited for the extension's

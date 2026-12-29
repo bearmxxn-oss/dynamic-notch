@@ -48,6 +48,9 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
   la recherche de paroles garde l'artiste de la session. Jamais compilé ici. Voir §5.
 - **2026-12-29 (11)** — la **1.7.92 a compilé** chez lui et la ligne artiste s'affiche en
   entier : « ça marche nickel ». Première preuve qu'un build de cette série tourne pour de vrai.
+- **2026-12-29 (16)** — mod **1.7.97** : clang signalait `kBridgeQueueAckSeconds` comme
+  inutilisée (`-Wunused-const-variable`) — séquelle de la 1.7.96. Le fil du verdict de file
+  compte maintenant ses tranches avec elle. Aucun changement de comportement. Voir §5 (11).
 - **2026-12-29 (15)** — mod **1.7.96** : demander un titre ne bloque plus la réponse. La
   commande de file attendait l'extension **dans le chemin de la réponse** (8 s depuis la
   1.7.93) : c'est ça qui figeait l'îlot. Elle est maintenant remise et le verdict arrive en
@@ -737,6 +740,39 @@ ancres uniques. Lu, pas exécuté.
 **Prochaine action** : compiler la 1.7.96 et redemander un titre. Si ça fige encore, le gel n'est
 pas là — et alors c'est la recherche Spotify de l'extension qu'il faut regarder (le client entier
 se bloque pendant `CosmosAsync`), pas le mod.
+
+---
+
+### 2026-12-29 (11) — 1.7.97 : l'avertissement clang sur une constante devenue inutile
+
+**Ce qu'il rapporte** : une ligne de clang dans l'éditeur Windhawk —
+`Unused variable 'kBridgeQueueAckSeconds'`, ligne 37665, sévérité 4.
+
+**La cause** : ma faute, et elle date de la 1.7.96. En sortant l'attente du chemin de la réponse,
+`SiriSpotifyQueue` a cessé de lire `kBridgeQueueAckSeconds` ; la constante décrite juste au-dessus
+comme « how long a tag waits » ne décrit plus rien. Le fil détaché, lui, comptait
+`for (int slice = 0; slice < 80; ++slice)` — huit secondes en dur, le même nombre écrit ailleurs.
+
+**Fait** (`mods/dynamic-notch.wh.cpp`, 1.7.97)
+
+- Le fil du verdict compte ses tranches depuis la constante :
+  `const int slices = static_cast<int>(kBridgeQueueAckSeconds * 10.0);`.
+- Le commentaire de la constante dit maintenant ce qu'elle est : la fenêtre du verdict **tardif**,
+  pas celle d'une balise qui attend dans la réponse.
+- Rien d'autre n'a bougé : mêmes huit secondes, mêmes messages, même fichier.
+
+**Vérifié** : 47 210 lignes toutes CRLF, zéro LF seul, et des comptes de ponctuation identiques à
+la 1.7.96 à une paire de parenthèses près — celle du `static_cast`. Les comptes bruts ne sont pas
+équilibrés (il y a des accolades dans les chaînes et les commentaires) ; ils n'ont pas bougé, et
+c'est tout ce que je peux affirmer.
+
+**Non vérifié**
+
+- Que ce soit le seul avertissement du build : il a copié une ligne, je ne vois pas les autres.
+- Aucune compilation Windhawk ici ; l'avertissement vient de chez lui, pas de moi.
+
+**Prochaine action** : recompiler la 1.7.97. Si une autre ligne clang apparaît, même traitement :
+garder la ligne et son numéro, et supprimer ou réutiliser — pas de `#pragma` pour faire taire.
 
 ---
 
