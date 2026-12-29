@@ -36,6 +36,9 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
   droite. Vérifié sur un vrai DOM (jsdom), et la même vérification échoue sur la 3.4.
 - **2026-12-29 (6)** — les liens rendus en fin de tâche sont **en raw, cliquables, pour les deux
   fichiers**. La règle « extension → téléchargement » est abandonnée (§2).
+- **2026-12-29 (7)** — règle posée : toute modification du code bump la version, `VERSION` +
+  changelog pour l'extension, `@version` + changelog + tag pour le mod (§2). Déjà vrai pour la
+  3.5 ; le `/ping` en `1.7.83` du mod attend un accord pour une 1.7.92.
 
 ---
 
@@ -55,6 +58,17 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
 
 > Chronologique inversé. Chaque entrée : la décision, puis la raison — pas l'inverse.
 
+- **2026-12-29 — Toute ligne de code touchée bump la version, dans les deux fichiers.**
+  Extension : `const VERSION` en tête de `quick-queue.js` **et** une section `## Extension x.y` en
+  tête de `CHANGELOG.md`. Mod : la ligne `// @version` **et** une section `## x.y.z`, et un tag qui
+  porte le même numéro. La raison, ses mots : « oublie pas de modif la version quand tu change
+  quelque chose dans le code, que ce soit dans le quick queue et le dynamic notch ». Une version
+  est la seule chose qui dit quelle copie tourne chez lui : sans elle, un correctif et une
+  régression se ressemblent.
+  Application immédiate : l'extension est passée en **3.5** pour le changement de placement, avec
+  sa section de changelog. Constat du même jour, non corrigé faute d'accord : le `/ping` du mod
+  annonce encore `1.7.83` (l. 38104) alors que `@version` dit `1.7.91` — exactement la faute que
+  cette règle interdit, une deuxième copie du numéro qui n'a jamais suivi.
 - **2026-12-29 — À la fin d'une tâche : le lien du fichier touché, et lui seul.**
   Mod touché → lien **raw** (« pour le voir en raw »). Extension touchée → lien de
   **téléchargement**. Jamais le lien de l'autre fichier : « si t'as bossé seulement sur le
