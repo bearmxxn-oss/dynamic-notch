@@ -15,8 +15,8 @@ Spicetify extension.
 
 | Path | What it is |
 | :--- | :--- |
-| `mods/dynamic-notch.wh.cpp` | the mod, 47,084 lines, `@version 1.7.92`, every line CRLF |
-| `extensions/quick-queue.js` | the Spicetify extension, **3.5** — see `extensions/README.md` |
+| `mods/dynamic-notch.wh.cpp` | the mod, 47,112 lines, `@version 1.7.93`, every line CRLF |
+| `extensions/quick-queue.js` | the Spicetify extension, **3.6** — see `extensions/README.md` |
 | `CHANGELOG.md` | every version since 1.7.9, newest first |
 | `docs/CODE-GUIDE.md` | how the machinery is built: tool-mod pattern, threads, state, layout, bridges |
 | `docs/AI-README.md` | what to do and what not to touch, the line map, the open work |
@@ -28,16 +28,22 @@ since, so the two differ by every change made after that version.
 
 ## State
 
+- **Mod 1.7.93** — a queued track gets eight seconds to be confirmed instead of two and a half,
+  and a late answer no longer claims nothing happened; the mod log reports the liked-songs index
+  the tie-breaking depends on.
+- **Extension 3.6** — the queue button is pinned to the left edge of the row's actions cell
+  (the side no longer varies with what the "···" button calls itself, and a button pushed right
+  by a hover-time tick is brought back), and a search whose top score is shared by different
+  artists asks which one instead of queueing the first.
 - **Mod 1.7.92** — the artist line under the title shows the whole cast instead of the lead
   name. Spotify publishes only the first artist in Windows' media session; the Spicetify
   extension has been sending the full list on every song change since 3.x and nothing read
   it. The lyrics keep asking their sources with the session's own artist string.
 - **Mod 1.7.91** — the accent colour settings are the first two entries of `Themes` and default
   to custom `#ffffff`, not the Windows device accent.
-- **Extension 3.5** — the queue button sits on the left of the tick inside the row's actions
-  cell, so a hovered row no longer drags its duration out of column. The 3.4 scoring is
-  untouched: Liked Songs break search ties (a liked pair `+240`, a liked artist `+24…+80`, a
-  liked title `+40`), while an artist you name still wins by whole words.
+- **Extension 3.5** — the queue button sat on the left of the tick, which is where 3.6 pins it.
+  The 3.4 scoring is untouched: Liked Songs break search ties (a liked pair `+240`, a liked
+  artist `+24…+80`, a liked title `+40`), while an artist you name still wins by whole words.
 - **Open, blocking:** the island's horizontal offset. Instrumented in 1.7.90, waiting on two
   answers: is one pill or two on screen when it drifts, and what is *Horizontal offset* set to.
   The centring formula is correct; do not patch it blind.

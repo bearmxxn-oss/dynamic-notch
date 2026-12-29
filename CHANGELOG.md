@@ -1,5 +1,51 @@
 # Dynamic Notch - changelog
 
+## 1.7.93
+
+- **A queue command now gets eight seconds, not two and a half.** The extension polls the
+  bridge every 800 ms, then searches Spotify, then -- for `qs` -- waits up to 1.5 s for the
+  track to reach the head of the queue before skipping. The old window ran out on most of them
+  while the command itself went through perfectly.
+- **And when it does run out, the island stops claiming that nothing happened.** It said
+  "nothing was added to the queue" about a track that was already in it. It now says the
+  command was sent, that the extension did not answer in time, and to look at the queue.
+- Only `queue` and `queskip` wait longer; `play`, `liked` and `lyrics` keep the 2.5 s window,
+  because they are reads and a slow answer there is a real failure.
+- **The mod log now reports the liked-songs index.** `Quick queue: 42 liked track(s), 12
+  artist(s), source liked songs` appears when the extension's answer changes. That index is what
+  decides a search tie -- a liked track is +240, a liked artist +24 to +80 -- and when it is
+  empty a tie falls back to Spotify's own order, which is how a cover wins over the song that
+  was meant. It has no screen of its own, so this line is the only way to see it without the
+  browser console.
+
+## Extension 3.6
+
+- **The queue button is placed at the left edge of the row's actions cell, always.** Whether the
+  trailing "&#8943;" button calls itself *More options*, *Plus d'options* or nothing at all is no
+  longer asked. Asking was the flip that was reported -- "sometimes on the left, sometimes on
+  the right": rows whose label matched put the button on the left of the tick, rows whose label
+  did not fell through to the last button itself, which is the tick's right-hand side.
+- **A button that drifted comes back.** In the views where the tick appears on hover, React
+  inserts it *before* our button, so the button ends up on the right until something moves it.
+  Every pass now re-asserts the left edge of the cell, so the next pass after the hover repairs
+  it, and the walk back is a move rather than a rebuild.
+- **A tie between different artists is a question, not a result.** `touch` is Daft Punk,
+  KATSEYE and Shift K3Y on the same score; the top of that list is Spotify's order, not an
+  answer. Nothing is queued and the reply names the candidates. Saying which artist decides it,
+  because a named artist is +240 in the scorer -- `touch daft punk` cannot be anything else.
+  Two releases of one recording, or the same artist twice, are not a question. `play` is left
+  alone: it still plays the top of the list, since "play X" is an instruction to start it now.
+- `/state` now carries the liked-songs index (`tasteLiked`, `tasteArtists`, `tasteSource`, as
+  strings because the mod's reader only takes quoted values) so the mod log can report it.
+- Verified on a real DOM (jsdom 31, installed outside the repository): six row shapes -- a tick
+  that is a `<button aria-checked>`, one that is an unlabelled `<button>`, one that is a marked
+  `<div>`, one that is a plain `<div>`, a row with no tick at all, and a "&#8943;" alone in a
+  cell next to the duration. In all six the button is the first child of the actions cell, a
+  second pass does not move it, and a button pushed to the right of the tick is brought back.
+  The same harness against 3.5 fails the unlabelled shape and its drift repair.
+- Not verified: the real client. `__quickQueue.search(query)` now answers `{ track, rivals }`
+  instead of the track alone, which is what makes the question possible from the console too.
+
 ## 1.7.92
 
 - **The line under the title carries the whole cast now, not the lead name.** Windows' media

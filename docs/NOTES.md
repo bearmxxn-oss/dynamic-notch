@@ -46,6 +46,12 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
 - **2026-12-29 (10)** — mod **1.7.92** : la ligne artiste de l'îlot affiche toute la
   distribution. La liste vient du `POST /state` de l'extension, qui n'était lu par personne ;
   la recherche de paroles garde l'artiste de la session. Jamais compilé ici. Voir §5.
+- **2026-12-29 (11)** — la **1.7.92 a compilé** chez lui et la ligne artiste s'affiche en
+  entier : « ça marche nickel ». Première preuve qu'un build de cette série tourne pour de vrai.
+- **2026-12-29 (12)** — mod **1.7.93** + extension **3.6** : le bouton de file est ancré au bord
+  gauche de la cellule d'actions, une égalité entre artistes devient une question au lieu d'un
+  pari, une commande de file attend 8 s au lieu de 2,5, et le log Windhawk annonce enfin l'index
+  des likés. Voir §5 (7).
 
 ---
 
@@ -65,6 +71,11 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
 
 > Chronologique inversé. Chaque entrée : la décision, puis la raison — pas l'inverse.
 
+- **2026-12-29 — Une égalité entre artistes ne se tranche pas, elle se demande.**
+  Ses mots : « ou que il demande pour etre sur avant de mettre ». Raison : quand plusieurs
+  artistes partagent le même score, le premier de la liste est l'ordre de Spotify, pas une
+  réponse — c'est comme ça qu'un inconnu se retrouve dans la file. Le choix revient à lui,
+  en une phrase : « lequel ? », et nommer l'artiste tranche (+240 dans le score).
 - **2026-12-29 — Deux artistes, deux usages : l'un pour chercher les paroles, l'autre pour
   l'affichage.** Ses mots : « on garde celui principal pour les paroles et les autres on fait
   pas la recherche avec mais ils sont affichés ». Raison : la session média de Windows ne
@@ -518,6 +529,69 @@ collaboration passe.
 
 ---
 
+### 2026-12-29 (7) — 1.7.93 / 3.6 : le bouton à gauche pour de vrai, et une question au lieu d'un pari
+
+**Ce qu'il rapporte, dans ses mots** : « le bouton est toujours pas a gauche des fois, des fois a
+droite et des fois a gauche », et « le quick-queue taste j'ai pas compris la ». La capture montre
+une rangée survolée avec `5:49` · ✓ · *notre bouton* · `⋯` : le bouton est encore à droite du ✓
+sur cette rangée-là.
+
+**Pourquoi le côté variait.** La 3.5 cherchait le ✓ et le `⋯` **par leur libellé**
+(`MORE_LABEL_RE`). Sur les rangées où le libellé correspondait, le bouton partait à gauche ; sur
+les autres, la règle tombait sur « le dernier bouton de la rangée », qui est le `⋯` lui-même —
+c'est-à-dire la droite du ✓. Deuxième mécanisme, probable et non prouvé : dans les vues où le ✓
+n'apparaît qu'au survol, React l'insère **avant** notre bouton, donc le bouton se retrouve à
+droite tant que rien ne le replace.
+
+**Pourquoi le « ça n'a pas répondu à temps » alors que ça marchait.** Le mod attendait 2,5 s
+(`kBridgeAckSeconds`) ; en face, l'extension interroge le pont toutes les 800 ms, cherche sur
+Spotify, et pour `qs` attend encore jusqu'à 1,5 s que le titre arrive en tête de file. La
+commande passait, la réponse arrivait après la fin de l'attente, et le message affirmait « rien
+n'a été ajouté à la file » — un mensonge.
+
+**Fait** (`extensions/quick-queue.js` **3.6**, `mods/dynamic-notch.wh.cpp` **1.7.93**)
+
+- L'ancre ne dépend plus d'aucun libellé : le dernier bouton de la rangée est le `⋯` par
+  position, son voisin de gauche est l'ancre (sauf si c'est une durée), et s'il n'y en a pas,
+  c'est le premier enfant de la cellule. Le bouton est donc **toujours** le premier enfant de la
+  cellule d'actions, et chaque passe le réaffirme : un bouton poussé à droite revient.
+- Une égalité entre artistes différents ne met rien en file et renvoie les candidats
+  (`ambiguous: « Touch » - Daft Punk / « Touch » - KATSEYE - nothing queued, name the artist`).
+  Deux éditions d'un même enregistrement, ou deux fois le même artiste, ne sont pas une question.
+- `/state` porte `tasteLiked`, `tasteArtists`, `tasteSource` (en chaînes : le lecteur JSON du mod
+  ne prend que les valeurs entre guillemets), et le mod écrit
+  `Quick queue: N liked track(s), M artist(s), source …` dans le log Windhawk quand ça change.
+  C'est la seule façon de voir l'index sans la console du navigateur.
+- `queue` et `queskip` attendent 8 s (`kBridgeQueueAckSeconds`) ; `play`, `liked` et `lyrics`
+  gardent 2,5 s. Le message d'expiration dit maintenant que la commande est partie et qu'il faut
+  regarder la file, au lieu d'affirmer que rien n'a été fait.
+
+**Vérifié** — vrai DOM (jsdom 31, installé dans `/tmp/qqtest`, hors dépôt), six formes de
+rangée : ✓ en `<button aria-checked>`, ✓ en `<button>` sans libellé, ✓ en `<div>` marqué, ✓ en
+`<div>` nu, rangée sans ✓, `⋯` seul dans une cellule à côté de la durée. Sur les six : bouton
+premier enfant de la cellule, deuxième passe qui ne le bouge pas, et bouton poussé à droite qui
+revient. Le même harnais sur la **3.5** échoue sur la forme du `⋯` sans libellé (bouton en
+position 1) et sur sa réparation. C'est ce qui autorise à croire les six PASS.
+
+**Non vérifié**
+
+- Le vrai client. La forme exacte de sa rangée reste déduite d'une capture.
+- L'hypothèse « React insère le ✓ avant notre bouton au survol » n'est pas prouvée ; elle est
+  couverte par le test de dérive, qui ne dit pas si le mécanisme est celui-là.
+- **L'index des likés.** Si `Quick queue: 0 liked track(s)` apparaît, c'est que
+  `LibraryAPI.getTracks` et `/me/tracks` échouent tous les deux dans son build — et c'est alors
+  la vraie cause du mauvais morceau sur `touch` et `starlight`, pas le score.
+- Le `1.7.93` n'a jamais été compilé au moment d'écrire ces lignes.
+
+**Et la 1.7.92, elle, tourne** : compilée, la ligne artiste s'affiche en entier (« ça marche
+nickel »).
+
+**Prochaine action** : qu'il installe la 3.6 et la 1.7.93, puis lise la ligne `Quick queue: …`
+du log Windhawk. Si l'index est vide, chercher laquelle des deux voies échoue avant de toucher au
+score ; ensuite seulement, chercher dans la playlist en cours avant la recherche globale (§6).
+
+---
+
 ## 6. Prochaine action concrète
 
 1. Demander à l'utilisateur : **Q1, Q2, Q3** (§1). Une seule question à la fois si possible.
@@ -527,3 +601,9 @@ collaboration passe.
    pourquoi `secondary` est non vide, pas la formule de centrage.
 4. Vérifier la 1.7.92 : la ligne `Media: artist line completed by the extension:` dans le log
    Windhawk, sur une piste à plusieurs artistes. Sans elle, la garde refuse (voir §5 (6)).
+   **Fait** : ça s'affiche, et la 1.7.92 a compilé.
+5. Après la 3.6 / 1.7.93 : lire `Quick queue: N liked track(s)` dans le log Windhawk. À 0, ce
+   sont les likés qui manquent, pas le score — voir laquelle des deux voies échoue.
+6. Ensuite : chercher d'abord dans la playlist en cours (le contexte qui joue), puis dans les
+   likés, puis dans la recherche globale. C'est la demande du 2026-12-29 : « que je reste dans ma
+   playlist ».

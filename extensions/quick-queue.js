@@ -14,7 +14,7 @@
     "use strict";
 
     const TAG = "[quick-queue]";
-    const VERSION = "3.5";
+    const VERSION = "3.6";
     const log = (...args) => console.log(TAG, ...args);
 
     // ── the queue itself ────────────────────────────────────────────────────
@@ -440,6 +440,11 @@
 
     const isMoreButton = (button) => MORE_LABEL_RE.test(labelOf(button));
 
+    // A duration is not the tick, and inserting before one would push the button into the
+    // column before this one, which is the column whose alignment this whole function exists
+    // to protect.
+    const looksLikeTime = (node) => /^\s*\d+:\d{2}\s*$/.test(node.textContent || "");
+
     // What the queue button is inserted before, and therefore what decides which side of the
     // tick it appears on. The same row is a different DOM in a playlist, in a search result
     // and in the queue panel, so nothing here trusts a class name or a cell.
@@ -457,16 +462,27 @@
         const named = buttons.filter((b) => LIKE_LABEL_RE.test(labelOf(b)));
         if (named.length) return named[named.length - 1];
 
-        // Nothing in the row names itself. The "more" menu is the last button, and the tick,
-        // when the view has one, is its neighbour in the same cell: that neighbour is the
-        // anchor, so the queue button sits on the left of the tick instead of on its right.
+        // Nothing in the row names itself. The last button of a track row is the "more"
+        // menu, and the tick, when the view has one, is its neighbour in the same cell: that
+        // neighbour is the anchor, so the queue button sits on the left of the tick instead
+        // of on its right.
+        //
+        // Whether that last button calls itself "more" is no longer asked. Spotify renames it
+        // between views, and asking was what put the button on the left in some rows and on
+        // the right in others: the rows where the label did not match fell through to the
+        // last button itself, which is the right-hand side of the tick.
         const last = buttons[buttons.length - 1];
         if (!last) return null;
-        if (isMoreButton(last)) {
-            const neighbour = last.previousElementSibling;
-            if (neighbour && neighbour.parentElement === last.parentElement) return neighbour;
+        const cell = last.parentElement;
+        if (!cell) return last;
+        const neighbour = last.previousElementSibling;
+        if (neighbour && neighbour.parentElement === cell && !looksLikeTime(neighbour)) {
+            return neighbour;
         }
-        return last;
+        // Nothing to sit before. The left edge of the cell is still the left of the tick --
+        // and unlike the tick itself it does not come and go with hover, so the button does
+        // not move when the pointer leaves.
+        return cell.firstElementChild || last;
     }
 
     function processRow(row) {
@@ -815,9 +831,13 @@
     // to be first is how "instant crush" ends up adding something nobody asked for.
     const MIN_SCORE = 12;   // one shared word is the floor
 
+    // A search for an invented title always answers something, and the answer is usually
+    // several different songs with the same name: "touch" is Daft Punk, KATSEYE and three
+    // more. Picking the top of that list is a guess dressed as a result, so the ties come back
+    // with it and the caller decides -- queue it, or stop and ask.
     function pickTrack(value, query) {
         const tracks = collectTracks(value, 0, []);
-        if (!tracks.length) return null;
+        if (!tracks.length) return { track: null, rivals: [] };
         let best = tracks[0];
         let bestScore = scoreTrack(best, query);
         for (const track of tracks.slice(1)) {
@@ -829,7 +849,7 @@
         }
         if (bestScore < MIN_SCORE) {
             log("search rejected", tracks.length, "candidate(s): nothing close to", JSON.stringify(query));
-            return null;
+            return { track: null, rivals: [] };
         }
         const seen = new Set();
         const unique = tracks.filter((t) => (seen.has(t.uri) ? false : (seen.add(t.uri), true)));
@@ -839,7 +859,22 @@
             : "liked artist";
         log("search picked", best.name || "(no name)", "-", best.artist || "(no artist)",
             "of", unique.length, "candidate(s),", why);
-        return best;
+        // A rival is a different artist on the same score. Two releases of one recording, or
+        // the same artist twice, are not a question: they lead to the same song.
+        const bestArtist = normalizeText(best.artist);
+        const rivals = [];
+        for (const track of unique) {
+            if (track.uri === best.uri) continue;
+            if (normalizeText(track.artist) === bestArtist) continue;
+            if (scoreTrack(track, query) !== bestScore) continue;
+            if (rivals.some((r) => normalizeText(r.artist) === normalizeText(track.artist))) continue;
+            rivals.push(track);
+            if (rivals.length >= 3) break;
+        }
+        if (rivals.length) {
+            log("search ambiguous:", [best, ...rivals].map((t) => `${t.name} - ${t.artist}`).join(" / "));
+        }
+        return { track: best, rivals };
     }
 
     async function searchTrack(query) {
@@ -880,21 +915,21 @@
         for (const [index, attempt] of attempts.entries()) {
             try {
                 const result = await attempt();
-                const track = pickTrack(result, query);
-                if (track) {
+                const picked = pickTrack(result, query);
+                if (picked.track) {
                     log("search answered through strategy", index);
-                    return track;
+                    return picked;
                 }
             } catch (err) {
                 log("search strategy", index, "failed", err && err.message ? err.message : err);
             }
         }
-        return null;
+        return { track: null, rivals: [] };
     }
 
     async function resolveTarget(target) {
         if (typeof target === "string" && target.startsWith("spotify:")) {
-            return { uri: target, name: "", artist: "" };
+            return { track: { uri: target, name: "", artist: "" }, rivals: [] };
         }
         return searchTrack(target);
     }
@@ -970,9 +1005,17 @@
         try {
             const wantsShorthand = command.verb === "queue" || command.verb === "queskip";
             const target = wantsShorthand ? stripShorthand(command.target) : command.target;
-            const track = await resolveTarget(target);
+            const picked = await resolveTarget(target);
+            const track = picked ? picked.track : null;
+            const rivals = picked ? picked.rivals : [];
             if (!track) {
                 message = `nothing found for "${target}"`;
+            } else if (rivals.length && (command.verb === "queue" || command.verb === "queskip")) {
+                // Nothing is queued, and the answer names the candidates: the next thing the
+                // user says ("touch daft punk") decides it, because naming the artist is the
+                // strongest signal the scorer has.
+                message = `ambiguous: ${[track, ...rivals].map(describeTrack).join(" / ")}` +
+                    " - nothing queued, name the artist";
             } else if (command.verb === "queue") {
                 const added = await addToQueue([track.uri]);
                 ok = added > 0;
@@ -1120,6 +1163,13 @@
             name: item.name || "",
             artist: (item.artists || []).map((a) => a.name).join(", "),
             album: item.album?.name || "",
+            // Strings, not numbers: the mod's JSON reader only takes quoted values, and these
+            // are the only visible trace of the liked-songs index -- it has no screen of its
+            // own, and an index that failed to build is why a tie gets resolved by Spotify's
+            // order instead of by the user's library.
+            tasteLiked: String(taste.size || 0),
+            tasteArtists: String(taste.artists.size || 0),
+            tasteSource: taste.source || "not built yet",
         };
         fetch(bridgeUrl("/state"), {
             method: "POST",

@@ -2,7 +2,7 @@
 // @id              dynamic-notch
 // @name            Dynamic Notch
 // @description     A living, breathing pill overlay for Windows: the music you are playing and its lyrics, the weather, the machine underneath, the files you drop on it and Siri AI, in one island at the top of the screen.
-// @version         1.7.92
+// @version         1.7.93
 // @author          mxxnbear
 // @include         windhawk.exe
 // @compilerOptions -lole32 -loleaut32 -lshcore -ld2d1 -ldwrite -ldwmapi -lgdi32 -luser32 -lshell32 -lruntimeobject -lwindowscodecs -lsetupapi -lwinhttp -lpdh -lwinmm -lcomdlg32 -lws2_32 -lcrypt32 -lbcrypt -ladvapi32
@@ -37657,6 +37657,11 @@ std::wstring SiriPlaySpotifyTrack(const std::wstring& rawQuery,
 constexpr int    kBridgePortTries    = 4;      // 8842, 8843, 8844, 8845
 constexpr double kBridgeAliveSeconds = 6.0;    // "connected" = heard within this window
 constexpr double kBridgeAckSeconds   = 2.5;    // how long a tag waits for the answer
+// A queue command is not a read. The extension polls every 800 ms, then searches Spotify,
+// then -- for "queskip" -- waits up to 1.5 s for the track to reach the head of the queue
+// before skipping. 2.5 s ran out on most of them while the command itself went through, so
+// the island said "nothing was added" about a track that was already in the queue.
+constexpr double kBridgeQueueAckSeconds = 8.0;  // queue / queskip, which search first
 constexpr double kBridgeCommandLife  = 25.0;   // an unread command is dropped after this
 
 struct SiriBridgeCommand {
@@ -38218,6 +38223,22 @@ std::string SiriBridgeRoute(const std::string& method, const std::string& path,
             // Kept verbatim: nothing reads it yet. It is what a click-to-open in the island
             // would need, and the extension is the only side that knows it.
             g_bridgeStateJson = body;
+            // The liked-songs index decides every search tie -- a liked track is +240, a
+            // liked artist +24 to +80, and with no index at all a tie falls back to
+            // Spotify's own order, which is how a cover wins over the song that was meant.
+            // It has no screen of its own, so the mod log is where it reports.
+            std::string liked, artists, source;
+            SiriJsonFindString(body, "tasteLiked", &liked, 0, nullptr);
+            SiriJsonFindString(body, "tasteArtists", &artists, 0, nullptr);
+            SiriJsonFindString(body, "tasteSource", &source, 0, nullptr);
+            const std::string tasteKey = liked + "/" + artists + "/" + source;
+            static std::string loggedTaste;
+            if (!liked.empty() && tasteKey != loggedTaste) {
+                loggedTaste = tasteKey;
+                Wh_Log(L"Quick queue: %s liked track(s), %s artist(s), source %s",
+                       SiriUtf8ToWide(liked).c_str(), SiriUtf8ToWide(artists).c_str(),
+                       SiriUtf8ToWide(source).c_str());
+            }
         } else if (!id.empty()) {
             g_bridgeResults[id] = message.empty() ? std::string("ok") : message;
             while (g_bridgeResults.size() > 32) g_bridgeResults.erase(g_bridgeResults.begin());
@@ -38247,7 +38268,9 @@ std::wstring SiriBridgeRun(const std::string& verb, const std::string& target, b
         command.queuedAt = NowSeconds();
         g_bridgePending.push_back(std::move(command));
     }
-    const int ticks = static_cast<int>(kBridgeAckSeconds / 0.05);
+    const bool slow = (verb == "queue" || verb == "queskip");
+    const double ackSeconds = slow ? kBridgeQueueAckSeconds : kBridgeAckSeconds;
+    const int ticks = static_cast<int>(ackSeconds / 0.05);
     for (int tick = 0; tick < ticks; ++tick) {
         {
             std::lock_guard lock(g_bridgeMutex);
@@ -38299,8 +38322,13 @@ std::wstring SiriSpotifyQueue(const std::wstring& rawQuery, const char* verb) {
     const std::wstring verdict = SiriBridgeRun(skip ? "queskip" : "queue",
                                                SiriWideToUtf8(query), &done);
     if (!done) {
-        return fr ? L"L'extension n'a pas répondu à temps ; rien n'a été ajouté à la file."
-                  : L"The extension did not answer in time; nothing was queued.";
+        // The command was handed over and is still being worked on: the extension only
+        // answers once the track is really in the queue, and by then this tag had stopped
+        // waiting. Claiming that nothing happened was wrong often enough to be noticed.
+        return fr ? L"La commande est partie, mais l'extension n'a pas répondu à temps : "
+                    L"regarde la file Spotify, le titre y est peut-être déjà."
+                  : L"The command was sent, but the extension did not answer in time: "
+                    L"check the Spotify queue, the track may already be in it.";
     }
     if (!verdict.empty()) return verdict;
     if (skip) {
