@@ -62,6 +62,9 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
   l'archive du dépôt, donc pour l'extension on envoie le raw (clic droit → enregistrer) avec
   l'archive en repli. Un téléchargement par fichier demanderait un asset de release, impossible
   d'ici.
+  **Et le lien se donne cliquable** — `[texte](url)`, jamais dans un bloc de code : « le lien
+  direct tu peux le faire cliquable, c'est juste pour simplifier, pour que ça aille plus vite ».
+  Un lien en bloc de code se copie, un lien cliquable s'ouvre.
 - **2026-12-29 — Chaque tâche finie rend un mail, la PR, et un lien qui télécharge.**
   L'utilisateur ne voit pas les notifications d'Arena : sans mail, une tâche finie ressemble à
   une tâche en cours. Et un fichier à récupérer doit arriver par un lien qui télécharge, pas par
