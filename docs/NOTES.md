@@ -48,6 +48,11 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
   la recherche de paroles garde l'artiste de la session. Jamais compilé ici. Voir §5.
 - **2026-12-29 (11)** — la **1.7.92 a compilé** chez lui et la ligne artiste s'affiche en
   entier : « ça marche nickel ». Première preuve qu'un build de cette série tourne pour de vrai.
+- **2026-12-29 (17)** — mod **1.7.98** + extension **3.8** : le pont ne paie plus un intervalle
+  de sondage. L'extension tient son `/next` ouvert (`?wait=1`) et le mod répond dès qu'une
+  commande est remise — quelques millisecondes au lieu de 0 à 800 — et une demande toutes les
+  dix secondes au repos au lieu de 1 250 à l'heure. C'est un `condition_variable`, pas une
+  boucle : zéro réveil pendant l'attente. Voir §5 (12).
 - **2026-12-29 (16)** — mod **1.7.97** : clang signalait `kBridgeQueueAckSeconds` comme
   inutilisée (`-Wunused-const-variable`) — séquelle de la 1.7.96. Le fil du verdict de file
   compte maintenant ses tranches avec elle. Aucun changement de comportement. Voir §5 (11).
@@ -773,6 +778,62 @@ c'est tout ce que je peux affirmer.
 
 **Prochaine action** : recompiler la 1.7.97. Si une autre ligne clang apparaît, même traitement :
 garder la ligne et son numéro, et supprimer ou réutiliser — pas de `#pragma` pour faire taire.
+
+---
+
+### 2026-12-29 (12) — 1.7.98 / 3.8 : le pont cesse de sonder
+
+**Sa demande** : « et t'as un moyen de rendre le pont plus rapide entre le notch et le mod
+spicetify? sans prendre trop de perf ».
+
+**Où partait le temps** : la commande était posée dans `g_bridgePending` au moment où l'îlot la
+créait, et personne ne la lisait avant le prochain `/next` — jusqu'à 800 ms plus tard. Le retour
+payait la même chose : `SiriBridgeWaitFor` regardait sa table toutes les 50 ms. Le reste du délai
+(recherche Spotify, mise en file) n'est pas au mod : c'est l'extension qui le paie.
+
+**Fait**
+
+- `GET /next?wait=1` : le mod **garde la requête ouverte** jusqu'à ce qu'une commande soit remise,
+  ou dix secondes (`kBridgeHoldSeconds`). La réponse part à la milliseconde où la commande arrive.
+- L'attente est un `std::condition_variable` (`g_bridgeCv`), réveillé par `SiriBridgePost` et par
+  `POST /result`. Ce n'est pas une boucle : une requête tenue ne réveille rien tant qu'il n'y a
+  rien à dire. `SiriBridgeWaitFor` utilise la même variable et ramasse la réponse à l'instant où
+  `POST /result` la dépose, au lieu de la demander 20 fois par seconde.
+- La requête tenue tourne **sur son propre fil** : la boucle `accept` est mono-fil et `/result`
+  arrive par le même socket. Tenir dans la boucle, c'était bloquer la réponse qu'on attend — un
+  interblocage avec dix secondes de mèche.
+- Pendant qu'une requête est tenue, l'extension compte comme connectée (`g_bridgeHolds`), sinon la
+  fenêtre « alive » de 6 s expirerait pendant les 10 s du maintien et le mod refuserait de remettre
+  une commande.
+- Rien ne casse entre versions mélangées : `/ping` gagne `"hold": true`, un mod qui ne l'a pas est
+  sondé toutes les 800 ms comme avant, et un mod qui ne reçoit pas `wait=1` ne tient rien.
+
+**Vérifié**
+
+- L'extension, testée en Node sur son **vrai texte** avec un pont simulé (`/tmp/bridge-test.js`,
+  non versionné) : quatre cas — mod sans maintien → `/next` toutes les 800 ms ; maintien de 10 s
+  vide → réarmement à 0 ; maintien qui livre une commande → livrée et réarmement à 0 ; maintien
+  qui répond en 1 ms → retour aux 800 ms, pas de boucle chaude. Les quatre se comportent comme
+  écrit.
+- 47 276 lignes toutes CRLF, zéro LF seul, `node --check` OK, parité des balises du prompt OK.
+
+**Non vérifié**
+
+- Aucune compilation Windhawk, aucun Spotify : le maintien n'a jamais tourné contre le vrai client.
+  Le risque que je ne peux pas exclure est un `fetch` coupé par CEF avant les 10 s ; dans ce cas
+  l'extension retombe sur 800 ms, elle ne se bloque pas — mais je ne l'ai pas observé.
+- Le coût réel côté mod : un fil par maintien (un toutes les 10 s), et un `condition_variable` —
+  c'est moins de travail que les 1 250 requêtes/heure d'avant, mais je ne l'ai pas mesuré.
+- Compromis assumé : une requête tenue vaut « l'extension est là » pour dix secondes, alors que
+  la fenêtre d'avant était de six. Si l'extension meurt pendant un maintien, le mod peut donc
+  croire le pont vivant jusqu'à dix secondes et remettre une commande que personne ne lira —
+  le verdict dira alors « pas de réponse à temps », ce qui reste vrai. Détecter la fermeture
+  du socket demanderait un sondage, c'est-à-dire exactement ce qu'on vient d'enlever.
+
+**Prochaine action** : compiler 1.7.98 + 3.8 et regarder le log Windhawk à la connexion : la ligne
+`Siri bridge: listening on 127.0.0.1:8842` puis, côté console Spotify, `bridge found on port 8842
+mod 1.7.83 held /next`. Si la console dit `polling /next`, c'est le vieux mod qui répond.
+
 
 ---
 

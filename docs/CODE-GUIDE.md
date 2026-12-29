@@ -393,11 +393,12 @@ Spotify cannot open a socket to listen and cannot read files, but it can fetch.
 
 ```
 ports      8842, 8843, 8844, 8845  (first free one wins)
-poll       extension -> GET /next, every 800 ms
+hand over  extension -> GET /next?wait=1, held open up to 10 s (3.8)
+           or GET /next, every 800 ms, on a mod without the hold
 answer     extension -> POST /result  { id, ok, message }
 verbs      play | queue | queskip | liked | lyrics
-timeouts   alive 6.0 s, ack 2.5 s, unread command dropped after 25 s
-state      extension -> POST /state  (playing track, position) ; GET /ping
+timeouts   alive 6.0 s, ack 2.5 s, hold 10.0 s, unread command dropped after 25 s
+state      extension -> POST /state  (playing track, position) ; GET /ping  (+ "hold": true)
 ```
 
 Why it exists: queueing needs a *user* authorisation. The client-credentials route the mod
@@ -407,6 +408,18 @@ target string.**
 
 Request/answer around it: `SiriBridgeRun(verb, target, &ok)` queues the command and waits for
 the answer, so the model's reply can truthfully say "queued" or "the extension is not there".
+
+**Why a held request (1.7.98 / 3.8).** A poll interval is a floor on latency: a command queued
+just after a request waited out the remaining 800 ms, and the answer paid the same tax on the way
+back. A held `/next?wait=1` removes the floor. The wait is a `std::condition_variable` signalled by
+`SiriBridgePost` and by `POST /result`, so nothing spins: the held request wakes zero times until
+there is something to say, and `SiriBridgeWaitFor` no longer asks every 50 ms either.
+
+It runs on its own thread because the accept loop is single-threaded and `/result` arrives on the
+same socket: holding inside the loop would block the very answer the hold is waiting for. For the
+same reason `SiriBridgeHoldNext` owns its socket from the moment it is handed over, and
+`SiriBridgeStop` notifies the condition variable so held requests do not sit out their ten seconds
+while the mod is going away.
 
 ### 9.2 Siri
 
@@ -442,8 +455,9 @@ deliberate: the file stays free of `<charconv>`-era surprises and locale behavio
    fibre (the URI is not in the DOM). Rows are virtualised: a wrapper holding the right URI is
    **moved**, never rebuilt — rebuilding is a visible flash. A write budget (6 writes / 2 s
    per row) exists as a backstop, not as the fix.
-2. **The bridge client.** Discovers the port over 8842–8845 via `/ping`, then polls `/next`
-   every 800 ms. Every failure is a `console.log`, never a toast.
+2. **The bridge client.** Discovers the port over 8842–8845 via `/ping`, then holds `/next?wait=1`
+   open (10 s, re-armed at once) when the mod says `"hold": true`; otherwise polls `/next` every
+   800 ms. Every failure is a `console.log`, never a toast.
 3. **Lyrics and state push**: on `songchange`, send the timed lines and the player state.
 4. **Resolving a spoken title into a track** — the piece that changed in 3.4:
    - search through `Spicetify.CosmosAsync` (`/v1/search?type=track&limit=10`), then

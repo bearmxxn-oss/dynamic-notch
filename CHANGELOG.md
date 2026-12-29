@@ -1,5 +1,36 @@
 # Dynamic Notch - changelog
 
+## 1.7.98
+
+- **The bridge no longer waits out a poll interval.** Until now the extension asked for a command
+  every 800 ms: a command queued just after a request sat there for up to 800 ms before anyone
+  looked, and the same was true of the answer travelling back. The extension can now *hold* its
+  request open — `GET /next?wait=1` — and the mod answers it the moment a command is queued, or
+  after ten seconds with nothing. A command is handed over in a few milliseconds instead of up to
+  eight hundred, and an idle bridge sends one request every ten seconds instead of 1,250.
+- **It is cheaper, not just faster.** The wait is a `std::condition_variable`, not a loop: the held
+  request sleeps and wakes zero times until there is something to say. The same condition variable
+  now carries the answers, so `SiriBridgeWaitFor` stopped asking every 50 ms and picks the answer up
+  the moment `POST /result` lands.
+- **The held request runs on its own thread**, because the accept loop must stay free: `/result`
+  travels the same socket, and a hold inside the loop would mean the answer to a command could not
+  be delivered while that command was held — a deadlock with a ten-second fuse.
+- **Nothing breaks on a mixed pair.** `/ping` gained `"hold": true`; a mod without it is polled
+  every 800 ms exactly as before, and a mod that receives no `wait=1` behaves exactly as before.
+- **Not verified:** no Windhawk compile here, and the ten-second hold was never run against a real
+  Spotify. The extension's half was read against a stubbed bridge (four cases: no hold, hold that
+  times out, hold that delivers, hold that answers too fast) and behaves as written.
+
+## Extension 3.8
+
+- **Asks once instead of every 800 ms.** On a mod whose `/ping` says `hold: true`, the bridge client
+  requests `/next?wait=1` and re-arms as soon as the answer comes back — a command is delivered in
+  milliseconds, and an empty hold re-arms after its ten seconds. On an older mod the 800 ms poll is
+  untouched.
+- **A guard against spinning.** A held request that returns in under 500 ms with nothing in it means
+  the mod is not really holding (or the hold broke): the client waits out the full interval instead
+  of hammering the socket.
+
 ## 1.7.97
 
 - **The warning clang prints on every build is gone.** 1.7.96 took the queue's wait out of the

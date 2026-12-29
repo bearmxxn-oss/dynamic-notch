@@ -1,6 +1,6 @@
 # The Spicetify extension
 
-`quick-queue.js` — **3.7**, one IIFE, no build step, no dependencies, no settings screen and no
+`quick-queue.js` — **3.8**, one IIFE, no build step, no dependencies, no settings screen and no
 toast. It does two things: injects one queue button into each track row, and
 serves the mod over the loopback bridge (verbs `play`, `queue`, `queskip`, `liked`, `lyrics`).
 
@@ -12,11 +12,22 @@ spicetify config extensions quick-queue.js
 spicetify apply
 ```
 
-The `VERSION` constant in the file is the authority on what is in it. It says `3.7`, which is
+The `VERSION` constant in the file is the authority on what is in it. It says `3.8`, which is
 the version `CHANGELOG.md` describes. The scoring half is still the one 3.4 wrote down in
 `docs/AI-README.md` §9, plus the tie rule 3.6 adds below.
 
+## What 3.8 changed
+
+The bridge client stopped asking every 800 ms. On a mod whose `/ping` answers `"hold": true`, it
+requests `/next?wait=1` and the mod keeps that request open until it has a command, so a command is
+handed over in a few milliseconds instead of waiting out a poll interval -- and an idle bridge costs
+one request every ten seconds instead of 1,250 an hour. An empty hold re-arms immediately; a held
+request that comes back in under 500 ms with nothing in it means the mod is not really holding, and
+the client falls back to the 800 ms interval instead of spinning. On an older mod nothing changes:
+no flag in `/ping`, no `wait=1`, the same poll as 3.7.
+
 ## What 3.7 changed
+
 
 One line. `reportLyrics` posted the timed lines to the mod and moved on without waiting, so the
 answer it sent right after could overtake the lines: the mod then read an empty buffer and

@@ -15,8 +15,8 @@ Spicetify extension.
 
 | Path | What it is |
 | :--- | :--- |
-| `mods/dynamic-notch.wh.cpp` | the mod, 47,210 lines, `@version 1.7.97`, every line CRLF |
-| `extensions/quick-queue.js` | the Spicetify extension, **3.7** — see `extensions/README.md` |
+| `mods/dynamic-notch.wh.cpp` | the mod, 47,276 lines, `@version 1.7.98`, every line CRLF |
+| `extensions/quick-queue.js` | the Spicetify extension, **3.8** — see `extensions/README.md` |
 | `CHANGELOG.md` | every version since 1.7.9, newest first |
 | `docs/CODE-GUIDE.md` | how the machinery is built: tool-mod pattern, threads, state, layout, bridges |
 | `docs/AI-README.md` | what to do and what not to touch, the line map, the open work |
@@ -29,6 +29,10 @@ since, so the two differ by every change made after that version.
 
 ## State
 
+- **Mod 1.7.98** — the bridge stopped waiting out a poll interval: the extension holds its
+  request open and the mod answers it the moment a command is queued, so a command lands in
+  milliseconds instead of up to 800 ms — and an idle bridge sends one request every ten
+  seconds instead of 1,250, because the wait is a condition variable and not a loop.
 - **Mod 1.7.97** — the constant clang warned about is used again: the late queue verdict
   takes its eight seconds from `kBridgeQueueAckSeconds` instead of a literal, so the build is
   quiet and the number lives in one place.
@@ -44,6 +48,9 @@ since, so the two differ by every change made after that version.
 - **Mod 1.7.93** — a queued track gets eight seconds to be confirmed instead of two and a half,
   and a late answer no longer claims nothing happened; the mod log reports the liked-songs index
   the tie-breaking depends on.
+- **Extension 3.8** — asks the mod once and waits for the answer instead of asking every 800 ms,
+  on a mod that says it holds (`/ping` → `"hold": true`); an older mod is polled exactly as
+  before, and a hold that answers too fast falls back to the plain interval instead of spinning.
 - **Extension 3.6** — the queue button is pinned to the left edge of the row's actions cell
   (the side no longer varies with what the "···" button calls itself, and a button pushed right
   by a hover-time tick is brought back), and a search whose top score is shared by different

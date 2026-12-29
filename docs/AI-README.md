@@ -218,8 +218,9 @@ behaviour change in it (fake `Spicetify`, real code — see §9).
 
 `quick-queue.js` is one IIFE, ~1,200 lines, no build step, no dependencies. It (a) injects a
 button into each track row, anchored to the like button of the actions cell, moving the
-wrapper instead of rebuilding it; (b) polls `127.0.0.1` on ports 8842–8845 every 800 ms for a
-command from the mod and posts the result back; (c) pushes the timed lyrics and the player
+wrapper instead of rebuilding it; (b) takes commands from the mod over `127.0.0.1` ports 8842–8845
+-- a held `/next?wait=1` when the mod advertises `"hold": true`, the old 800 ms poll otherwise --
+and posts the result back; (c) pushes the timed lyrics and the player
 state to the mod; (d) resolves a spoken title into a track — search through
 `Spicetify.CosmosAsync`, then collect **every** track in the reply, then score by name, and
 now by what the user has liked. Verb list: `play`, `queue`, `queskip`, `liked`, `lyrics`.
