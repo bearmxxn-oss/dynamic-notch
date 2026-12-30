@@ -1015,6 +1015,54 @@ comparable côté mod, et je préfère ça à remuer 87 appels `bgra` pour gagne
 continue de le relire lui-même, c'est voulu).
 
 
+### 2026-12-29 (16) — 47 283 lignes relues : ce qui reste vraiment à gagner
+
+**Sa demande** : « brainstorm pour des idées en analysant le code ligne par ligne ». Une heure, pas
+de modification de code tant qu'il n'a pas choisi.
+
+**Où j'ai regardé** : le chemin chaud de bout en bout — `RenderThreadProc` (45278) → la boucle
+(ce qu'elle copie, ce qu'elle attend) → `Renderer::Render` → `Paint` (16940) → `EnsureBrushes`
+(17664) → `Present` (ULW, 17133) — plus les neuf threads de fond (`StartThreads`, 46973) et les
+deux hooks bas niveau (32293, 32407).
+
+**Le verdict d'abord** : le rendu est déjà très couvert, et je préfère l'écrire que le contraire —
+géométries de coins en cache quantifié avec éviction à 2 frames (24368), layouts de texte en cache
+(30420), 400 layouts de morceaux de paroles (27765), brushes en cache plafonné à 240 (16914),
+repaint partiel du compte à rebours (`tickOnly`, 16968), attente `MsgWaitForMultipleObjectsEx` au
+lieu d'un tour à 60 Hz quand rien ne bouge (46774), minuterie haute résolution seulement pendant une
+animation et rendue après un délai (46760), notifications pilotées par `NotificationChanged` avec
+repli 4 s puis 30 s, mixer sondé à 0,4 s seulement quand il est ouvert, GPU/réseau échantillonnés
+seulement si affichés. Il ne reste donc pas de « gros » poste ; il reste des appels système par
+frame, et c'est ça la liste.
+
+**Les candidats, du plus sûr au plus discutable**
+
+| # | poste | où | coût estimé | correctif | risque |
+| :- | :--- | :--- | :--- | :--- | :--- |
+| A | accent système redemandé à chaque frame peinte : `GetModuleHandleW` + `GetProcAddress` + `DwmGetColorizationColor` | 17667 → 4781 | un appel DWM par frame (jusqu'à 240 Hz) **si** l'accent suit le système/le thème de page | cache 1 s + pointeur résolu une fois | nul, un changement d'accent arrive ≤ 1 s plus tard, et il glisse déjà sur ~300 ms |
+| D | `CreateLayer` par pochette dessinée : une allocation COM par frame (deux avec le badge) | 30098 | ~1 alloc COM/frame | garder un `ID2D1Layer` membre et le réutiliser | nul si le Push/Pop reste apparié |
+| B | la surface de rendu est **réallouée à chaque changement de 1 px** : `CreateDIBSection` (mémoire zéro-remplie par l'OS) + `DeleteObject` + `SetWindowPos` | 16966-16977, 17312 | dizaines de réallocations de 0,5 à 3,4 Mo par animation de ressort | allocation qui ne fait que grandir, `UpdateLayeredWindow` présentant la taille logique via `psize`/`psrc` | faible, mais il faut garder les rects sales dans la zone logique (31391) |
+| C | `snapshot = g_state` (≈18 chaînes + la file du plateau) et `GetSettingsCopy()` (27 chaînes + 3 vecteurs) par frame peinte | 45666, 46601 | ~30-40 petites allocations par frame, ~10-20 µs | recopier seulement ce que la frame dessine, ou une version d'état | moyen : il y a ~40 écrivains de `g_state` |
+| E | le plateau de fichiers est copié avec l'état même quand sa carte n'est pas à l'écran | 45666 / 2362 | quelques chaînes par frame tant qu'il a des éléments | ne le copier que lorsque la carte est ouverte | faible, mais le plateau est censé survivre à la fermeture |
+| F | le hook souris global est posé dès que l'îlot est visible : chaque mouvement de souris du bureau passe par ce processus (vérifié à 16 Hz) | 32448, 32461 | le poste le plus lourd pour le **système**, pas pour le mod | passer au `WM_MOUSEMOVE` de la fenêtre quand elle est visible, garder le hook pour l'îlot parqué | élevé : la fenêtre est `WS_EX_TRANSPARENT` (45290), elle ne reçoit donc pas les mouvements — c'est pour ça que le hook existe |
+
+**Audit des réglages, au passage** : 444 clés dans le YAML, 174 champs dans `struct Settings`, et
+**aucun réglage mort**. Les lectures qui ne retombent pas sur le groupe du YAML
+(`Appearance.AnimationSpeed`, `Weather.WeatherCity`, `Indicators.CamDotHex`…) sont les chaînes de
+repli de `GetStringSettingWithFallback` (5300, 5823, 5867) qui essaient le chemin actuel **en
+premier** ; les noms absents (`CamDotHex`, `CalendarAccent`) sont des valeurs d'options, pas des
+clés. Rien à réparer là.
+
+**Non vérifié**
+
+- Aucun Windows, aucun profileur ici : les coûts sont des ordres de grandeur tirés du code, pas des
+  mesures. A, D et B sont les seuls dont le raisonnement ne dépend pas d'une mesure pour être juste.
+- F ne se justifie pas sans essayer sur une vraie machine : c'est le seul poste qui toucherait tout
+  le bureau, et le seul qui peut casser le survol.
+
+**Prochaine action** : lui proposer A + D (gratuits) et B (le seul gain qui se voit dans un
+profileur), et ne pas toucher C/E/F sans son accord.
+
 ---
 
 ## 6. Prochaine action concrète
