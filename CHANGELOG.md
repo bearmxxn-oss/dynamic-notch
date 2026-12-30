@@ -39,6 +39,19 @@
   Spotify. The extension's half was read against a stubbed bridge (four cases: no hold, hold that
   times out, hold that delivers, hold that answers too fast) and behaves as written.
 
+## Extension 3.10
+
+- **The queue was re-read once per row, per frame.** `processRow` asked `queuedUris()` whether the
+  track was already queued, and that function builds a fresh `Set` from the player's whole queue —
+  an array map plus a Set over every queued uri. On a 200-row view and a 500-track queue that is
+  **402,000 uri copies per render**, for an answer that cannot change inside a frame. Measured in
+  jsdom on both files: **804 Sets fed with 402,000 elements became 4 Sets fed with 2,000**, with the
+  same 200 buttons built and the same row repainted as queued when it was recycled onto a queued
+  uri. The set is now built once in `flushRows()` and handed to `processRow(row, queued)` — called
+  without it, as the console handle does, it still builds its own.
+- `buildButton` takes the same set instead of asking three times while building one button.
+- Nothing else moved: same 3.9 batching, same anchor, same scorer, same bridge hold.
+
 ## Extension 3.9
 
 - **The row observer stopped doing its work inside its own callback.** For every node Spotify
