@@ -18,7 +18,7 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
 
 ## 0. État en cinq lignes
 
-- **Mod : 1.7.91** (`dynamic-1.7.91.txt`, 47 010 lignes, CRLF, compile). **Extension : 3.4** (`quick-queue.js`, 1 197 lignes).
+- **Mod : 1.7.100** (`mods/dynamic-notch.wh.cpp`, 47 329 lignes, CRLF, jamais compilé ici). **Extension : 3.10** (`quick-queue.js`).
 - Dernier livré : 1.7.90 (curseur du prompt), 1.7.91 (couleur d'accent), extension 3.4 (départage par les likés).
 - Ouvert et bloquant : **décalage horizontal de l'îlot** — instrumenté, deux questions sans réponse.
 - Ouvert et non commencé : **hit boxes des trois textes de la carte média** (tâche 58), drag-to-select dans le prompt.
@@ -48,6 +48,12 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
   la recherche de paroles garde l'artiste de la session. Jamais compilé ici. Voir §5.
 - **2026-12-29 (11)** — la **1.7.92 a compilé** chez lui et la ligne artiste s'affiche en
   entier : « ça marche nickel ». Première preuve qu'un build de cette série tourne pour de vrai.
+- **2026-12-29 (21)** — mod **1.7.100** : trois dépenses par frame supprimées, celles que la
+  relecture ligne par ligne avait trouvées. L'accent système n'est plus redemandé à chaque frame
+  peinte (un `GetProcAddress` + un aller-retour DWM, jusqu'à 240 fois par seconde) : pointeur
+  résolu une fois, couleur gardée une seconde. La surface de rendu ne fait plus que grandir au
+  lieu d'être refaite à chaque changement de 1 px pendant les ressorts. Et la couche de
+  découpe de la pochette est un membre au lieu d'une allocation par frame. Voir §5 (17).
 - **2026-12-29 (20)** — extension **3.10** : la file était relue **par ligne et par frame**.
   `queuedUris()` reconstruit un Set sur toute la file du lecteur, et `processRow` l'appelait pour
   chaque ligne. Vue de 200 lignes sur une file de 500 titres : 402 000 copies d'uri par rendu.
@@ -1062,6 +1068,55 @@ clés. Rien à réparer là.
 
 **Prochaine action** : lui proposer A + D (gratuits) et B (le seul gain qui se voit dans un
 profileur), et ne pas toucher C/E/F sans son accord.
+
+### 2026-12-29 (17) — 1.7.100 : trois appels par frame qui ne servaient à rien
+
+**Sa demande** : « je te laisse fix ce qui est important et peu risqué », après l'audit de §5 (16).
+A, D et B de la table. C, E et F restent en place, et pourquoi :
+
+- **C** (les copies par frame) vaut des microsecondes et toucherait une quarantaine d'écrivains de
+  `g_state` : mauvais rapport.
+- **E** (le plateau copié même carte fermée) suppose de décider ce que devient le plateau à la
+  fermeture — c'est une question de comportement, pas d'optimisation.
+- **F** (le hook souris global) est le plus gros poste pour le système, mais la fenêtre est
+  `WS_EX_TRANSPARENT` : le hook existe **parce que** la fenêtre ne reçoit rien. Le enlever sans
+  Windows sous la main, c'est casser le survol.
+
+**Fait** (`mods/dynamic-notch.wh.cpp`, 1.7.100)
+
+1. `GetSystemAccentColor` (4781) : le pointeur de `DwmGetColorizationColor` est résolu par un
+   `static const` — une fois pour la vie du process — et la couleur est gardée une seconde
+   (`std::atomic`, pas de verrou, appelée depuis le fil de rendu seulement de toute façon). Le
+   repli `0x4cc9f0` est reconstruit par la même arithmétique que `ColorF(UINT32)`, donc la valeur
+   rendue quand dwmapi refuse est **exactement** celle d'avant.
+2. Surface de rendu : deux tailles distinctes. `bitmapWidth_/bitmapHeight_` sont la surface (DIB),
+   `frameWidth_/frameHeight_` la frame. La surface est allouée par pas de 32 px et ne rétrécit
+   jamais ; `Present` donne la frame à `UpdateLayeredWindow`, `BindDC` donne la surface. Les trois
+   endroits qui se placent contre le bord de la frame — les épaules du notch (17890, 18345, 18349)
+   et le rectangle sale du compte à rebours (31432) — lisent la frame : ce sont les mêmes nombres
+   qu'avant, puisque les deux tailles n'en faisaient qu'une.
+3. `DrawAlbumArt` : la couche de découpe est le membre `artClipLayer_`, poussée/retirée comme le
+   fait déjà `pinIndicatorLayer_` pour la punaise. Remise à zéro dans `Initialize` et `Shutdown`.
+
+**Ce qui n'est pas fait, volontairement** : le même motif `CreateLayer` par frame existe encore à
+une dizaine d'endroits (26387, 26430, 26817, 30337, 30362, 31192…). Eux demandent de prouver, pour
+chaque paire, que deux couches ne sont jamais poussées en même temps — `DrawIdleDashboard` en pousse
+deux imbriquées, par exemple. Sans profileur ni machine Windows, je ne réécris pas dix sites pour un
+gain que je ne peux pas mesurer ; c'est exactement le « remuer du code pour avoir l'air occupé » que
+la 1.7.99 refusait déjà.
+
+**Vérifié** : équilibre des accolades et des parenthèses inchangé par rapport au commit précédent,
+CRLF partout (47 329 lignes, 0 ligne LF seule), `prompt-tag-check.py` 26/26 (le prompt n'a pas bougé
+mais le script est le garde-fou).
+
+**Non vérifié** : aucune compilation Windhawk, aucun Windows, aucun profileur ici. Les trois
+changements sont des refactorisations à forme constante d'appels qui tournaient déjà ; B est le seul
+qui déplace une frontière d'allocation, donc le seul à surveiller si une frame sort sale ou rognée.
+
+**Prochaine action** : compiler la 1.7.100 et regarder deux choses — le survol qui déplie (c'est là
+que les ressorts font grandir la frame, donc là que la surface grandit) et l'accent système réglé
+sur « System (Device Accent) », en changeant la couleur d'accent de Windows pour voir le glissement
+de 300 ms se faire avec au plus une seconde de retard.
 
 ---
 
