@@ -1,5 +1,23 @@
 # Dynamic Notch - changelog
 
+## 1.7.99
+
+- **The volume-OSD sweep stops paying for a flash that never happened.** Windows' volume popup is
+  hidden by a 10 ms timer for two seconds after every volume change — 200 wake-ups plus 200
+  `FindWindowExW` passes, per key press. The `WinEvent` hook is what actually catches the window as
+  it appears; the timer is the net under it. The first 300 ms stay at 10 ms, because that is the
+  only window where a flash could be seen; the remaining 1.7 s drops to 60 ms, which is still far
+  quicker than the OSD's own fade. 200 wake-ups become 58, and nothing on screen can tell.
+- **A per-second window query with no reader is gone.** `UpdateSystemSnapshot` read the foreground
+  window's title into a snapshot field — `GetForegroundWindow`, `GetWindowTextW`, a trim to 42
+  characters — and nothing in the file ever read that field. Removed, field and all; the clipboard
+  clip, which is the one place that wants a foreground window, asks for it itself.
+- This is the honest remainder of the performance pass. The mod's real costs are its poll loops
+  (media 1.5 s, system 1 s, notifications 4 s then 30 s) and they are already event-assisted and
+  cheap; there was no other large win to take, and I would rather say so than reshuffle code to
+  look busy. **Not verified:** no Windhawk compile here, and neither change can be measured from
+  this sandbox — the wake-up count is arithmetic, the visual result is an argument.
+
 ## 1.7.98
 
 - **The bridge no longer waits out a poll interval.** Until now the extension asked for a command

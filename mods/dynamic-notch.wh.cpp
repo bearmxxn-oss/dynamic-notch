@@ -2,7 +2,7 @@
 // @id              dynamic-notch
 // @name            Dynamic Notch
 // @description     A living, breathing pill overlay for Windows: the music you are playing and its lyrics, the weather, the machine underneath, the files you drop on it and Siri AI, in one island at the top of the screen.
-// @version         1.7.98
+// @version         1.7.99
 // @author          mxxnbear
 // @include         windhawk.exe
 // @compilerOptions -lole32 -loleaut32 -lshcore -ld2d1 -ldwrite -ldwmapi -lgdi32 -luser32 -lshell32 -lruntimeobject -lwindowscodecs -lsetupapi -lwinhttp -lpdh -lwinmm -lcomdlg32 -lws2_32 -lcrypt32 -lbcrypt -ladvapi32
@@ -1975,7 +1975,6 @@ struct SystemSnapshot {
     bool charging = false;
     bool micActive = false;      // orange dot: microphone in use
     bool cameraActive = false;   // green dot: camera in use
-    std::wstring foregroundTitle;
     std::wstring micApp;
     std::wstring cameraApp;
 };
@@ -11498,21 +11497,10 @@ void UpdateSystemSnapshot(bool includeGpuStats, bool includeNetStats) {
             static_cast<int>(totalFreeBytes.QuadPart * 100 / totalBytes.QuadPart), 0, 100);
     }
 
-    HWND foreground = GetForegroundWindow();
-    if (foreground && foreground != g_hwnd) {
-        wchar_t title[96] = {};
-        GetWindowTextW(foreground, title, ARRAYSIZE(title));
-        if (!IsIgnorableForegroundWindow(foreground, title)) {
-            next.foregroundTitle = title;
-            if (next.foregroundTitle.size() > 42) {
-                next.foregroundTitle.resize(42);
-                next.foregroundTitle += L"...";
-            }
-
-        } else {
-            next.foregroundTitle.clear();
-        }
-    }
+    // The foreground window used to be read here, once a second, into a snapshot field that
+    // nothing ever drew: a GetForegroundWindow, a GetWindowTextW and a string trim per second,
+    // for a value with no reader anywhere in the file. The one place that does want it -- the
+    // clipboard clip naming its owner -- asks for it itself, when it is needed.
 
     FILETIME idle = {};
     FILETIME kernel = {};
@@ -41964,7 +41952,14 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         // Windows volume popup suppression: a short-lived fast timer that only runs
         // for ~2s after each volume change, so it costs nothing the rest of the time.
         constexpr UINT_PTR kOsdTimerId = 0x4F5D;
+        // A flash would be seen in the first frames, so those keep the 10 ms sweep; the rest of
+        // the two seconds is only a safety net for a window the WinEvent hook missed, and 60 ms
+        // still hides it long before the OSD's own fade is over.
+        constexpr UINT kOsdFastMs = 10;
+        constexpr UINT kOsdSlowMs = 60;
         static bool s_osdTimerActive = false;
+        static bool s_osdRelaxed = false;
+        static double s_osdSweepStart = 0.0;
         if (msg == WM_APP_VOLUME_KEY) {
             HandleInterceptedVolumeKey(static_cast<UINT>(wParam));
             return 0;
@@ -42002,7 +41997,11 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         }
         if (msg == WM_APP_OSD_SWEEP) {
             StartOsdEventHooks();
-            if (!s_osdTimerActive && SetTimer(hwnd, kOsdTimerId, 10, nullptr)) s_osdTimerActive = true;
+            if (!s_osdTimerActive && SetTimer(hwnd, kOsdTimerId, kOsdFastMs, nullptr)) {
+                s_osdTimerActive = true;
+                s_osdRelaxed = false;
+                s_osdSweepStart = NowSeconds();
+            }
             SweepWindowsVolumeOsd();
             return 0;
         }
@@ -42016,10 +42015,17 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         }
         if (msg == WM_TIMER && wParam == kOsdTimerId) {
             SweepWindowsVolumeOsd();
-            if (NowSeconds() > g_osdSweepUntil.load() || !g_settings.hideWindowsVolumeOsd) {
+            const double osdNow = NowSeconds();
+            if (osdNow > g_osdSweepUntil.load() || !g_settings.hideWindowsVolumeOsd) {
                 KillTimer(hwnd, kOsdTimerId);
                 s_osdTimerActive = false;
+                s_osdRelaxed = false;
                 StopOsdEventHooks();
+            } else if (!s_osdRelaxed && osdNow - s_osdSweepStart > 0.3) {
+                // Past the window where a flash would be visible: 200 wake-ups per volume change
+                // become 58, and the hook still catches a new OSD the instant it appears.
+                SetTimer(hwnd, kOsdTimerId, kOsdSlowMs, nullptr);
+                s_osdRelaxed = true;
             }
             return 0;
         }
