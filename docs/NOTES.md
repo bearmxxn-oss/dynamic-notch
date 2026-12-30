@@ -48,6 +48,10 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
   la recherche de paroles garde l'artiste de la session. Jamais compilé ici. Voir §5.
 - **2026-12-29 (11)** — la **1.7.92 a compilé** chez lui et la ligne artiste s'affiche en
   entier : « ça marche nickel ». Première preuve qu'un build de cette série tourne pour de vrai.
+- **2026-12-29 (18)** — extension **3.9** : l'observateur de lignes ne travaille plus dans son
+  propre callback. Sur un flood de 200 lignes mesuré en jsdom : 202 rescans de la liste touchant
+  40 401 éléments deviennent 2 rescans touchant 201, mêmes boutons construits. Aucune ligne du
+  mod n'a bougé, donc pas de nouvelle version du mod ni de tag. Voir §5 (13).
 - **2026-12-29 (17)** — mod **1.7.98** + extension **3.8** : le pont ne paie plus un intervalle
   de sondage. L'extension tient son `/next` ouvert (`?wait=1`) et le mod répond dès qu'une
   commande est remise — quelques millisecondes au lieu de 0 à 800 — et une demande toutes les
@@ -844,6 +848,62 @@ payait la même chose : `SiriBridgeWaitFor` regardait sa table toutes les 50 ms.
 **Prochaine action** : compiler 1.7.98 + 3.8 et regarder le log Windhawk à la connexion : la ligne
 `Siri bridge: listening on 127.0.0.1:8842` puis, côté console Spotify, `bridge found on port 8842
 mod 1.7.83 held /next`. Si la console dit `polling /next`, c'est le vieux mod qui répond.
+
+
+---
+
+### 2026-12-29 (13) — 3.9 : le coût de l'observateur de lignes
+
+**Sa question** : « tu penses tu peux opti sans rendre plus lent et sans casser? » — après un
+audit où j'avais listé quatre postes. Deux seulement sont traités ici, ceux qui ne peuvent pas
+casser quelque chose de visible ; les deux autres sont explicitement laissés, avec la raison.
+
+**Le coût, tel qu'il était** : le callback du `MutationObserver` faisait son travail sur place —
+un `closest()` par nœud ajouté, puis, si le nœud n'était pas lui-même une ligne, un
+`querySelectorAll(ROW_SELECTOR)` sur **tout le target de la mutation**. Comme Spotify ajoute les
+lignes une par une, chaque ajout relisait la liste entière : quadratique, au milieu du rendu du
+client.
+
+**Fait** (`extensions/quick-queue.js`, 3.9)
+
+- Le callback ne fait plus que **collecter** : `scheduleNode()` ajoute à un `Set`, zéro
+  `closest()`, zéro requête, zéro tableau alloué par mutation.
+- `flushRows()` pose les questions **une fois par frame** : `closest(WRAPPER_CLASS)` d'abord
+  (ne pas se nourrir soi-même), puis `closest(ROW_SELECTOR)`, puis une requête sur le sous-arbre
+  seulement si le nœud n'est pas dans une ligne. Le `Set` absorbe les répétitions que l'ancien
+  code re-parcourait.
+- **Soupape** : au-delà de 400 nœuds collectés, le flush renonce au parcours et fait un seul
+  `candidateRows()` sur ce qui est à l'écran. Une requête au lieu de centaines, rien d'oublié.
+- **Index des likés** : 120 ms entre les pages au lieu de dix d'affilée, 8 s après le démarrage
+  puis toutes les heures. Même index, même score.
+
+**Vérifié** — jsdom, sur le vrai fichier, les deux versions côte à côte (`/tmp/qqperf/test.js`,
+non versionné) : flood de 200 lignes ajoutées une par une, puis 400 nœuds en vrac, puis 600 nœuds
+(un par un, au-delà du plafond), puis une ligne de plus, puis une ligne recyclée.
+
+| | 3.8 | 3.9 |
+| :--- | ---: | ---: |
+| rescans de la liste (sélecteur de lignes) | 202 | 2 |
+| éléments parcourus par ces rescans | 40 401 | 201 |
+| `closest()` | 2 205 | 1 805 |
+| boutons construits | 200 | 200 |
+| ligne ajoutée après le plafond | oui | oui |
+| ligne recyclée | reconstruite, bon uri | reconstruite, bon uri |
+
+**Non vérifié**
+
+- Aucun Spotify réel : le harnais est un faux DOM, et jsdom est plus lent que Chrome — les
+  rapports de coût tiennent, les durées absolues non.
+- Le `rAF` est mis en pause quand la fenêtre de Spotify est minimisée ou en arrière-plan : les
+  nœuds collectés attendent alors le retour au premier plan. Rien à voir à l'écran dans ce cas,
+  mais c'est un changement de moment, pas seulement de coût.
+- **Non fait, exprès** : le balayage OSD (10 ms → 100 ms) et la sauvegarde de conversation
+  (réécriture complète par message). Les deux peuvent se voir — un flash de l'OSD de Windows, un
+  dernier message perdu si le mod meurt dans la seconde — et je ne peux rien tester de Windows
+  ici. Ils attendent qu'il puisse dire ce qu'il voit.
+
+**Prochaine action** : mettre la 3.9 et annoncer `[quick-queue] v3.9 ready` dans la console ; si
+un bouton manque à l'appel dans une vue, c'est le `flushRows()` qu'il faut regarder, pas l'ancre.
 
 
 ---

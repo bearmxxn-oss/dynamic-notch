@@ -21,6 +21,25 @@
   Spotify. The extension's half was read against a stubbed bridge (four cases: no hold, hold that
   times out, hold that delivers, hold that answers too fast) and behaves as written.
 
+## Extension 3.9
+
+- **The row observer stopped doing its work inside its own callback.** For every node Spotify
+  added, the callback ran a `closest()` and — when the node was not itself a row — a
+  `querySelectorAll(ROW_SELECTOR)` over the whole mutation target. Appending rows one at a time
+  therefore rescanned the entire list on each append. On a 200-row flood, measured in jsdom
+  against the same 3.8 file: **202 row-list rescans touching 40,401 elements became 2 rescans
+  touching 201**, with exactly the same 200 buttons built, the same recycled row rebuilt with its
+  new uri, and a row added after the flood still handled. The callback now only collects nodes in
+  a `Set`; `flushRows()` asks the questions once per animation frame, and the `Set` dedupes the
+  repeats the old code re-walked.
+- **A cap for pathological renders.** Past 400 collected nodes the flush stops walking them one
+  by one and does a single `candidateRows()` query for what is on screen — one query instead of
+  hundreds, and nothing is skipped.
+- **The liked-songs index breathes between pages.** Ten pages of 100 were read back to back eight
+  seconds after the client started and again every hour; there is now a 120 ms beat between pages.
+  Same index, same scoring, spread over a second instead of landing in one thud.
+- Nothing about 3.8 changed: same bridge hold, same anchor rule, same scorer, same tie question.
+
 ## Extension 3.8
 
 - **Asks once instead of every 800 ms.** On a mod whose `/ping` says `hold: true`, the bridge client

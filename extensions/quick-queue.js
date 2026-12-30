@@ -14,7 +14,7 @@
     "use strict";
 
     const TAG = "[quick-queue]";
-    const VERSION = "3.8";
+    const VERSION = "3.9";
     const log = (...args) => console.log(TAG, ...args);
 
     // ── the queue itself ────────────────────────────────────────────────────
@@ -552,36 +552,74 @@
         );
     }
 
+    // Rows to process, and nodes to look at, both settled once per frame. The observer used
+    // to do its work inside its own callback: for every node Spotify added, a closest() and,
+    // when the node was not inside a row, a querySelectorAll over its whole subtree. A list
+    // render adds thousands of nodes in one go, so that was thousands of tree walks in the
+    // middle of the client's own rendering -- the extension's biggest cost by far, and it is
+    // work whose answer is the same whether it is asked now or one frame later.
     const pendingRows = new Set();
+    const pendingNodes = new Set();
+    const PENDING_NODE_CAP = 400;
+    let scanAll = false;
     let flushScheduled = false;
-    function scheduleRow(row) {
-        pendingRows.add(row);
+
+    function scheduleFlush() {
         if (flushScheduled) return;
         flushScheduled = true;
-        requestAnimationFrame(() => {
-            flushScheduled = false;
-            const rows = [...pendingRows];
-            pendingRows.clear();
-            for (const row of rows) if (row.isConnected) processRow(row);
-        });
+        requestAnimationFrame(flushRows);
+    }
+
+    function scheduleRow(row) {
+        pendingRows.add(row);
+        scheduleFlush();
+    }
+
+    // Collected, not inspected: the observer callback now does nothing but add to a Set.
+    function scheduleNode(node) {
+        if (pendingNodes.size >= PENDING_NODE_CAP) {
+            scanAll = true;   // too many to walk one by one: one query for what is on screen
+            return;
+        }
+        pendingNodes.add(node);
+        scheduleFlush();
+    }
+
+    function flushRows() {
+        flushScheduled = false;
+        const nodes = [...pendingNodes];
+        pendingNodes.clear();
+        const all = scanAll;
+        scanAll = false;
+        if (all) candidateRows().forEach((row) => pendingRows.add(row));
+        for (const node of nodes) {
+            if (!node || !node.isConnected) continue;
+            // Inserting or repainting our own button is not a reason to look at the row again:
+            // feeding ourselves is how a loop starts.
+            if (node.closest?.(`.${WRAPPER_CLASS}`) || node.classList?.contains(WRAPPER_CLASS)) {
+                continue;
+            }
+            const parentRow = node.closest?.(ROW_SELECTOR);
+            if (parentRow) pendingRows.add(parentRow);
+            else node.querySelectorAll?.(ROW_SELECTOR).forEach((row) => pendingRows.add(row));
+        }
+        const rows = [...pendingRows];
+        pendingRows.clear();
+        for (const row of rows) if (row.isConnected) processRow(row);
     }
 
     let rowObserver = null;
     function startRowButtons() {
         if (rowObserver) return;
         rowObserver = new MutationObserver((mutations) => {
+            // Nothing is inspected here, only collected: no closest(), no querySelectorAll(),
+            // no array built per mutation. flushRows() asks the questions, once a frame.
             for (const mutation of mutations) {
-                for (const node of [mutation.target, ...mutation.addedNodes]) {
-                    if (!node || node.nodeType !== 1) continue;
-                    // Inserting or repainting our own button is not a reason to look at the
-                    // row again: feeding ourselves is how a loop starts.
-                    if (node.closest?.(`.${WRAPPER_CLASS}`) ||
-                        node.classList?.contains(WRAPPER_CLASS)) {
-                        continue;
-                    }
-                    const parentRow = node.closest?.(ROW_SELECTOR);
-                    if (parentRow) scheduleRow(parentRow);
-                    else node.querySelectorAll?.(ROW_SELECTOR).forEach(scheduleRow);
+                if (mutation.target && mutation.target.nodeType === 1) scheduleNode(mutation.target);
+                const added = mutation.addedNodes;
+                for (let i = 0; i < added.length; i += 1) {
+                    const node = added[i];
+                    if (node && node.nodeType === 1) scheduleNode(node);
                 }
             }
         });
@@ -743,6 +781,12 @@
             tasteRemember(index, collectTracks(items, 0, []));
             read += items.length;
             if (items.length < TASTE_PAGE_SIZE) break;
+            // A beat between pages. Ten of them back to back happened to land eight seconds
+            // after the client started, and again every hour: the same tracks, spread out,
+            // look like nothing on screen.
+            if (page + 1 < TASTE_PAGES) {
+                await new Promise((resolve) => setTimeout(resolve, 120));
+            }
         }
         // A failed read leaves the previous index alone rather than emptying it.
         if (index.size) taste = index;

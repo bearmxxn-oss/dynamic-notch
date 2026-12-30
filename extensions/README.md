@@ -1,6 +1,6 @@
 # The Spicetify extension
 
-`quick-queue.js` — **3.8**, one IIFE, no build step, no dependencies, no settings screen and no
+`quick-queue.js` — **3.9**, one IIFE, no build step, no dependencies, no settings screen and no
 toast. It does two things: injects one queue button into each track row, and
 serves the mod over the loopback bridge (verbs `play`, `queue`, `queskip`, `liked`, `lyrics`).
 
@@ -12,11 +12,24 @@ spicetify config extensions quick-queue.js
 spicetify apply
 ```
 
-The `VERSION` constant in the file is the authority on what is in it. It says `3.8`, which is
+The `VERSION` constant in the file is the authority on what is in it. It says `3.9`, which is
 the version `CHANGELOG.md` describes. The scoring half is still the one 3.4 wrote down in
 `docs/AI-README.md` §9, plus the tie rule 3.6 adds below.
 
+## What 3.9 changed
+
+Cost, not behaviour. The `MutationObserver` used to do its work inside its own callback: a
+`closest()` for every node Spotify added, then a `querySelectorAll(ROW_SELECTOR)` over the whole
+mutation target whenever that node was not itself a row -- so a list built one row at a time
+rescanned the list on every append. It now collects nodes in a `Set` and does the looking once per
+animation frame, which also folds the repeats together. Measured in jsdom, 200 rows appended one
+by one, same file otherwise: 202 row-list rescans touching 40,401 elements became 2 rescans
+touching 201, with the same 200 buttons, the same recycled row rebuilt, and a row added afterwards
+still picked up. Past 400 collected nodes a single `candidateRows()` query replaces the walk.
+The liked-songs pages are read with a 120 ms beat between them rather than ten at once.
+
 ## What 3.8 changed
+
 
 The bridge client stopped asking every 800 ms. On a mod whose `/ping` answers `"hold": true`, it
 requests `/next?wait=1` and the mod keeps that request open until it has a command, so a command is
