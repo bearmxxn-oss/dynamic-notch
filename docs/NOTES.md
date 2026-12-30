@@ -18,7 +18,7 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
 
 ## 0. État en cinq lignes
 
-- **Mod : 1.7.91** (`dynamic-1.7.91.txt`, 47 010 lignes, CRLF, compile). **Extension : 3.4** (`quick-queue.js`, 1 197 lignes).
+- **Mod : 1.7.100** (`mods/dynamic-notch.wh.cpp`, 47 329 lignes, CRLF, jamais compilé ici). **Extension : 3.10** (`quick-queue.js`).
 - Dernier livré : 1.7.90 (curseur du prompt), 1.7.91 (couleur d'accent), extension 3.4 (départage par les likés).
 - Ouvert et bloquant : **décalage horizontal de l'îlot** — instrumenté, deux questions sans réponse.
 - Ouvert et non commencé : **hit boxes des trois textes de la carte média** (tâche 58), drag-to-select dans le prompt.
@@ -48,6 +48,12 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
   la recherche de paroles garde l'artiste de la session. Jamais compilé ici. Voir §5.
 - **2026-12-29 (11)** — la **1.7.92 a compilé** chez lui et la ligne artiste s'affiche en
   entier : « ça marche nickel ». Première preuve qu'un build de cette série tourne pour de vrai.
+- **2026-12-29 (21)** — mod **1.7.100** : trois dépenses par frame supprimées, celles que la
+  relecture ligne par ligne avait trouvées. L'accent système n'est plus redemandé à chaque frame
+  peinte (un `GetProcAddress` + un aller-retour DWM, jusqu'à 240 fois par seconde) : pointeur
+  résolu une fois, couleur gardée une seconde. La surface de rendu ne fait plus que grandir au
+  lieu d'être refaite à chaque changement de 1 px pendant les ressorts. Et la couche de
+  découpe de la pochette est un membre au lieu d'une allocation par frame. Voir §5 (17).
 - **2026-12-29 (20)** — extension **3.10** : la file était relue **par ligne et par frame**.
   `queuedUris()` reconstruit un Set sur toute la file du lecteur, et `processRow` l'appelait pour
   chaque ligne. Vue de 200 lignes sur une file de 500 titres : 402 000 copies d'uri par rendu.
@@ -1014,6 +1020,103 @@ comparable côté mod, et je préfère ça à remuer 87 appels `bgra` pour gagne
 (l'état « queued » vient du Set de la frame, donc d'un clic à l'autre il est recalculé — `sync()`
 continue de le relire lui-même, c'est voulu).
 
+
+### 2026-12-29 (16) — 47 283 lignes relues : ce qui reste vraiment à gagner
+
+**Sa demande** : « brainstorm pour des idées en analysant le code ligne par ligne ». Une heure, pas
+de modification de code tant qu'il n'a pas choisi.
+
+**Où j'ai regardé** : le chemin chaud de bout en bout — `RenderThreadProc` (45278) → la boucle
+(ce qu'elle copie, ce qu'elle attend) → `Renderer::Render` → `Paint` (16940) → `EnsureBrushes`
+(17664) → `Present` (ULW, 17133) — plus les neuf threads de fond (`StartThreads`, 46973) et les
+deux hooks bas niveau (32293, 32407).
+
+**Le verdict d'abord** : le rendu est déjà très couvert, et je préfère l'écrire que le contraire —
+géométries de coins en cache quantifié avec éviction à 2 frames (24368), layouts de texte en cache
+(30420), 400 layouts de morceaux de paroles (27765), brushes en cache plafonné à 240 (16914),
+repaint partiel du compte à rebours (`tickOnly`, 16968), attente `MsgWaitForMultipleObjectsEx` au
+lieu d'un tour à 60 Hz quand rien ne bouge (46774), minuterie haute résolution seulement pendant une
+animation et rendue après un délai (46760), notifications pilotées par `NotificationChanged` avec
+repli 4 s puis 30 s, mixer sondé à 0,4 s seulement quand il est ouvert, GPU/réseau échantillonnés
+seulement si affichés. Il ne reste donc pas de « gros » poste ; il reste des appels système par
+frame, et c'est ça la liste.
+
+**Les candidats, du plus sûr au plus discutable**
+
+| # | poste | où | coût estimé | correctif | risque |
+| :- | :--- | :--- | :--- | :--- | :--- |
+| A | accent système redemandé à chaque frame peinte : `GetModuleHandleW` + `GetProcAddress` + `DwmGetColorizationColor` | 17667 → 4781 | un appel DWM par frame (jusqu'à 240 Hz) **si** l'accent suit le système/le thème de page | cache 1 s + pointeur résolu une fois | nul, un changement d'accent arrive ≤ 1 s plus tard, et il glisse déjà sur ~300 ms |
+| D | `CreateLayer` par pochette dessinée : une allocation COM par frame (deux avec le badge) | 30098 | ~1 alloc COM/frame | garder un `ID2D1Layer` membre et le réutiliser | nul si le Push/Pop reste apparié |
+| B | la surface de rendu est **réallouée à chaque changement de 1 px** : `CreateDIBSection` (mémoire zéro-remplie par l'OS) + `DeleteObject` + `SetWindowPos` | 16966-16977, 17312 | dizaines de réallocations de 0,5 à 3,4 Mo par animation de ressort | allocation qui ne fait que grandir, `UpdateLayeredWindow` présentant la taille logique via `psize`/`psrc` | faible, mais il faut garder les rects sales dans la zone logique (31391) |
+| C | `snapshot = g_state` (≈18 chaînes + la file du plateau) et `GetSettingsCopy()` (27 chaînes + 3 vecteurs) par frame peinte | 45666, 46601 | ~30-40 petites allocations par frame, ~10-20 µs | recopier seulement ce que la frame dessine, ou une version d'état | moyen : il y a ~40 écrivains de `g_state` |
+| E | le plateau de fichiers est copié avec l'état même quand sa carte n'est pas à l'écran | 45666 / 2362 | quelques chaînes par frame tant qu'il a des éléments | ne le copier que lorsque la carte est ouverte | faible, mais le plateau est censé survivre à la fermeture |
+| F | le hook souris global est posé dès que l'îlot est visible : chaque mouvement de souris du bureau passe par ce processus (vérifié à 16 Hz) | 32448, 32461 | le poste le plus lourd pour le **système**, pas pour le mod | passer au `WM_MOUSEMOVE` de la fenêtre quand elle est visible, garder le hook pour l'îlot parqué | élevé : la fenêtre est `WS_EX_TRANSPARENT` (45290), elle ne reçoit donc pas les mouvements — c'est pour ça que le hook existe |
+
+**Audit des réglages, au passage** : 444 clés dans le YAML, 174 champs dans `struct Settings`, et
+**aucun réglage mort**. Les lectures qui ne retombent pas sur le groupe du YAML
+(`Appearance.AnimationSpeed`, `Weather.WeatherCity`, `Indicators.CamDotHex`…) sont les chaînes de
+repli de `GetStringSettingWithFallback` (5300, 5823, 5867) qui essaient le chemin actuel **en
+premier** ; les noms absents (`CamDotHex`, `CalendarAccent`) sont des valeurs d'options, pas des
+clés. Rien à réparer là.
+
+**Non vérifié**
+
+- Aucun Windows, aucun profileur ici : les coûts sont des ordres de grandeur tirés du code, pas des
+  mesures. A, D et B sont les seuls dont le raisonnement ne dépend pas d'une mesure pour être juste.
+- F ne se justifie pas sans essayer sur une vraie machine : c'est le seul poste qui toucherait tout
+  le bureau, et le seul qui peut casser le survol.
+
+**Prochaine action** : lui proposer A + D (gratuits) et B (le seul gain qui se voit dans un
+profileur), et ne pas toucher C/E/F sans son accord.
+
+### 2026-12-29 (17) — 1.7.100 : trois appels par frame qui ne servaient à rien
+
+**Sa demande** : « je te laisse fix ce qui est important et peu risqué », après l'audit de §5 (16).
+A, D et B de la table. C, E et F restent en place, et pourquoi :
+
+- **C** (les copies par frame) vaut des microsecondes et toucherait une quarantaine d'écrivains de
+  `g_state` : mauvais rapport.
+- **E** (le plateau copié même carte fermée) suppose de décider ce que devient le plateau à la
+  fermeture — c'est une question de comportement, pas d'optimisation.
+- **F** (le hook souris global) est le plus gros poste pour le système, mais la fenêtre est
+  `WS_EX_TRANSPARENT` : le hook existe **parce que** la fenêtre ne reçoit rien. Le enlever sans
+  Windows sous la main, c'est casser le survol.
+
+**Fait** (`mods/dynamic-notch.wh.cpp`, 1.7.100)
+
+1. `GetSystemAccentColor` (4781) : le pointeur de `DwmGetColorizationColor` est résolu par un
+   `static const` — une fois pour la vie du process — et la couleur est gardée une seconde
+   (`std::atomic`, pas de verrou, appelée depuis le fil de rendu seulement de toute façon). Le
+   repli `0x4cc9f0` est reconstruit par la même arithmétique que `ColorF(UINT32)`, donc la valeur
+   rendue quand dwmapi refuse est **exactement** celle d'avant.
+2. Surface de rendu : deux tailles distinctes. `bitmapWidth_/bitmapHeight_` sont la surface (DIB),
+   `frameWidth_/frameHeight_` la frame. La surface est allouée par pas de 32 px et ne rétrécit
+   jamais ; `Present` donne la frame à `UpdateLayeredWindow`, `BindDC` donne la surface. Les trois
+   endroits qui se placent contre le bord de la frame — les épaules du notch (17890, 18345, 18349)
+   et le rectangle sale du compte à rebours (31432) — lisent la frame : ce sont les mêmes nombres
+   qu'avant, puisque les deux tailles n'en faisaient qu'une.
+3. `DrawAlbumArt` : la couche de découpe est le membre `artClipLayer_`, poussée/retirée comme le
+   fait déjà `pinIndicatorLayer_` pour la punaise. Remise à zéro dans `Initialize` et `Shutdown`.
+
+**Ce qui n'est pas fait, volontairement** : le même motif `CreateLayer` par frame existe encore à
+une dizaine d'endroits (26387, 26430, 26817, 30337, 30362, 31192…). Eux demandent de prouver, pour
+chaque paire, que deux couches ne sont jamais poussées en même temps — `DrawIdleDashboard` en pousse
+deux imbriquées, par exemple. Sans profileur ni machine Windows, je ne réécris pas dix sites pour un
+gain que je ne peux pas mesurer ; c'est exactement le « remuer du code pour avoir l'air occupé » que
+la 1.7.99 refusait déjà.
+
+**Vérifié** : équilibre des accolades et des parenthèses inchangé par rapport au commit précédent,
+CRLF partout (47 329 lignes, 0 ligne LF seule), `prompt-tag-check.py` 26/26 (le prompt n'a pas bougé
+mais le script est le garde-fou).
+
+**Non vérifié** : aucune compilation Windhawk, aucun Windows, aucun profileur ici. Les trois
+changements sont des refactorisations à forme constante d'appels qui tournaient déjà ; B est le seul
+qui déplace une frontière d'allocation, donc le seul à surveiller si une frame sort sale ou rognée.
+
+**Prochaine action** : compiler la 1.7.100 et regarder deux choses — le survol qui déplie (c'est là
+que les ressorts font grandir la frame, donc là que la surface grandit) et l'accent système réglé
+sur « System (Device Accent) », en changeant la couleur d'accent de Windows pour voir le glissement
+de 300 ms se faire avec au plus une seconde de retard.
 
 ---
 

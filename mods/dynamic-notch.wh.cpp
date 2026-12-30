@@ -2,7 +2,7 @@
 // @id              dynamic-notch
 // @name            Dynamic Notch
 // @description     A living, breathing pill overlay for Windows: the music you are playing and its lyrics, the weather, the machine underneath, the files you drop on it and Siri AI, in one island at the top of the screen.
-// @version         1.7.99
+// @version         1.7.100
 // @author          mxxnbear
 // @include         windhawk.exe
 // @compilerOptions -lole32 -loleaut32 -lshcore -ld2d1 -ldwrite -ldwmapi -lgdi32 -luser32 -lshell32 -lruntimeobject -lwindowscodecs -lsetupapi -lwinhttp -lpdh -lwinmm -lcomdlg32 -lws2_32 -lcrypt32 -lbcrypt -ladvapi32
@@ -4778,22 +4778,40 @@ int GetMonitorRefreshRate(HWND hwnd) {
     return (rate > 1) ? rate : 60;
 }
 
+// dwmapi's answer is the one Windows itself would paint, but it is not free to ask
+// for it: with the accent following the system, Renderer::EnsureBrushes resolves it
+// on *every* painted frame -- a GetProcAddress plus a round-trip to DWM, up to 240
+// times a second. Both are now paid once: the export is resolved by the static, and
+// the colour is kept for a second. The device accent only changes when the user
+// changes it, and the island already springs toward a new accent over ~300 ms, so a
+// second of staleness cannot be seen.
 D2D1_COLOR_F GetSystemAccentColor() {
-    DWORD color = 0;
-    BOOL opaque = FALSE;
     using DwmGetColorizationColor_t = HRESULT(WINAPI*)(DWORD*, BOOL*);
-    auto proc = reinterpret_cast<DwmGetColorizationColor_t>(
+    static const DwmGetColorizationColor_t proc = reinterpret_cast<DwmGetColorizationColor_t>(
         GetProcAddress(GetModuleHandleW(L"dwmapi.dll"), "DwmGetColorizationColor"));
 
-    if (proc && SUCCEEDED(proc(&color, &opaque))) {
-        return D2D1::ColorF(
-            ((color >> 16) & 0xff) / 255.0f,
-            ((color >> 8) & 0xff) / 255.0f,
-            (color & 0xff) / 255.0f,
-            1.0f);
+    // Out of range for a packed 24-bit colour, so it can only mean "nothing cached".
+    constexpr uint32_t kNotCached = 0x1000000u;
+    static std::atomic<uint32_t> cachedRgb{kNotCached};
+    static std::atomic<ULONGLONG> cachedAt{0};
+
+    const ULONGLONG nowMs = GetTickCount64();
+    uint32_t rgb = cachedRgb.load(std::memory_order_relaxed);
+    if (rgb == kNotCached || nowMs - cachedAt.load(std::memory_order_relaxed) > 1000) {
+        DWORD color = 0;
+        BOOL opaque = FALSE;
+        // The four channels below are the arithmetic D2D1::ColorF(UINT32) does, so
+        // the fallback lands on exactly the colour this function used to return.
+        rgb = (proc && SUCCEEDED(proc(&color, &opaque))) ? (color & 0x00FFFFFFu) : 0x4cc9f0u;
+        cachedRgb.store(rgb, std::memory_order_relaxed);
+        cachedAt.store(nowMs, std::memory_order_relaxed);
     }
 
-    return D2D1::ColorF(0x4cc9f0);
+    return D2D1::ColorF(
+        ((rgb >> 16) & 0xff) / 255.0f,
+        ((rgb >> 8) & 0xff) / 255.0f,
+        (rgb & 0xff) / 255.0f,
+        1.0f);
 }
 
 TabAccent TabAccentFromKey(const std::wstring& key, TabAccent fallback) {
@@ -16835,6 +16853,7 @@ class Renderer {
         hwnd_ = hwnd;
         pinIcon_.Reset();
         pinIndicatorLayer_.Reset();
+        artClipLayer_.Reset();
         pinIndicatorStroke_.Reset();
         refreshArrowGeom_.Reset();
         siriLogoGeom_.Reset();
@@ -16963,17 +16982,32 @@ class Renderer {
                    secondary->width) * 0.5f))
             : 0;
 
-        const bool sizeSame = pixelWidth == bitmapWidth_ && pixelHeight == bitmapHeight_;
+        const bool sizeSame = pixelWidth == frameWidth_ && pixelHeight == frameHeight_;
         // Partial repaint: only when the previous frame left a valid countdown rectangle on an
         // unchanged backing bitmap. Everything outside that rectangle is kept as it is.
         const bool usePartial = tickOnly && sizeSame && timeDirtyValid_ && !g_layoutDirty.load();
         const RECT partialRect = timeDirty_;
         timeDirtyValid_ = false;  // set again by the draw code if the countdown is drawn this frame
 
-        if (!sizeSame) {
-            if (!CreateBackingBitmap(pixelWidth, pixelHeight)) {
-                return false;
+        if (!sizeSame || !dib_) {
+            // Grow-only backing surface. While a spring runs the frame changes by a
+            // pixel or two per draw, and replacing the DIB for each of those meant a
+            // CreateDIBSection (memory the OS hands back zeroed, up to a few
+            // megabytes) plus a DeleteObject per frame. The surface is now allocated
+            // in steps and never shrunk: the spare room is invisible because Present
+            // only hands the frame's own rectangle to UpdateLayeredWindow.
+            if (!dib_ || pixelWidth > bitmapWidth_ || pixelHeight > bitmapHeight_) {
+                constexpr int kSurfaceQuantum = 32;
+                const int surfaceWidth =
+                    ((pixelWidth + kSurfaceQuantum - 1) / kSurfaceQuantum) * kSurfaceQuantum;
+                const int surfaceHeight =
+                    ((pixelHeight + kSurfaceQuantum - 1) / kSurfaceQuantum) * kSurfaceQuantum;
+                if (!CreateBackingBitmap(surfaceWidth, surfaceHeight)) {
+                    return false;
+                }
             }
+            frameWidth_ = pixelWidth;
+            frameHeight_ = pixelHeight;
             PositionOverlayWindow(hwnd_, pixelWidth, pixelHeight, pairBiasX);
         } else if (!usePartial && g_layoutDirty.exchange(false)) {
             PositionOverlayWindow(hwnd_, pixelWidth, pixelHeight, pairBiasX);
@@ -17095,7 +17129,9 @@ class Renderer {
         }
 
         POINT src = {0, 0};
-        SIZE size = {bitmapWidth_, bitmapHeight_};
+        // The frame, not the surface: UpdateLayeredWindow blits this many pixels
+        // from the top-left of the DIB, which is exactly what was drawn this frame.
+        SIZE size = {frameWidth_, frameHeight_};
         POINT dst = {};
         RECT winRect = {};
         GetWindowRect(hwnd_, &winRect);
@@ -17137,6 +17173,7 @@ class Renderer {
     void Shutdown() {
         pinIcon_.Reset();
         pinIndicatorLayer_.Reset();
+        artClipLayer_.Reset();
         pinIndicatorStroke_.Reset();
         refreshArrowGeom_.Reset();
         siriLogoGeom_.Reset();
@@ -17850,7 +17887,7 @@ class Renderer {
                                                  ? std::min(bodyHeight, shoulderHeightCap_)
                                                  : bodyHeight;
                 const float sideRoom = std::min(rect.left - 1.0f,
-                                                static_cast<float>(bitmapWidth_) - rect.right - 1.0f);
+                                                static_cast<float>(frameWidth_) - rect.right - 1.0f);
                 silhouette.wing = std::max(0.0f, std::min(
                     NotchShoulderSize(shoulderHeight, settings.sizeScale), sideRoom));
                 silhouette.wingX = std::max(0.0f, std::min(
@@ -18305,11 +18342,11 @@ class Renderer {
         const float shoulder = NotchShoulderSize(shoulderH, g_settings.sizeScale);
         const float wing = std::max(0.0f, std::min({
             shoulder, rect.left - 1.0f,
-            static_cast<float>(bitmapWidth_) - rect.right - 1.0f}));
+            static_cast<float>(frameWidth_) - rect.right - 1.0f}));
         const float wingX = std::max(0.0f, std::min({
             NotchShoulderWidth(shoulderH, g_settings.sizeScale),
             rect.left - 1.0f,
-            static_cast<float>(bitmapWidth_) - rect.right - 1.0f}));
+            static_cast<float>(frameWidth_) - rect.right - 1.0f}));
 
         uint64_t notchKey = 1469598103934665603ull;
         auto mixNotch = [&notchKey](uint64_t v) { notchKey = (notchKey ^ v) * 1099511628211ull; };
@@ -30094,11 +30131,15 @@ class Renderer {
     void DrawAlbumArt(const MediaSnapshot& media, D2D1_RECT_F rect, double now, float radius = 9.0f, bool drawBadge = true) {
         ComPtr<ID2D1PathGeometry> mask;
         const bool haveMask = CreateCornerGeometry(rect, radius, &mask);
-        ComPtr<ID2D1Layer> layer;
-        HRESULT hrLayer = target_->CreateLayer(nullptr, &layer);
-        const bool roundedClip = haveMask && SUCCEEDED(hrLayer) && mask && layer;
+        // The layer is kept instead of created here: this runs for every frame the
+        // artwork is on screen, and CreateLayer is a fresh COM allocation each time.
+        // Only the mask changes with the rectangle; one layer can be pushed and
+        // popped as often as the frame likes, as long as it is never pushed twice at
+        // once -- and nothing below draws art inside a second DrawAlbumArt.
+        if (!artClipLayer_) target_->CreateLayer(nullptr, &artClipLayer_);
+        const bool roundedClip = haveMask && mask && artClipLayer_;
         if (roundedClip) {
-            target_->PushLayer(D2D1::LayerParameters(rect, mask.Get()), layer.Get());
+            target_->PushLayer(D2D1::LayerParameters(rect, mask.Get()), artClipLayer_.Get());
         } else {
             target_->PushAxisAlignedClip(rect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         }
@@ -31388,8 +31429,8 @@ class Renderer {
         }
         timeDirty_.left = std::max(0, static_cast<int>(std::floor(minX)) - 3);
         timeDirty_.top = std::max(0, static_cast<int>(std::floor(minY)) - 3);
-        timeDirty_.right = std::min(bitmapWidth_, static_cast<int>(std::ceil(maxX)) + 3);
-        timeDirty_.bottom = std::min(bitmapHeight_, static_cast<int>(std::ceil(maxY)) + 3);
+        timeDirty_.right = std::min(frameWidth_, static_cast<int>(std::ceil(maxX)) + 3);
+        timeDirty_.bottom = std::min(frameHeight_, static_cast<int>(std::ceil(maxY)) + 3);
         timeDirtyValid_ = timeDirty_.right > timeDirty_.left && timeDirty_.bottom > timeDirty_.top;
     }
 
@@ -31803,13 +31844,19 @@ class Renderer {
     HDC memDc_ = nullptr;
     HBITMAP dib_ = nullptr;
     HBITMAP oldBitmap_ = nullptr;
-    int bitmapWidth_ = 0;
+    int bitmapWidth_ = 0;    // extent of the backing DIB, only ever grown
     int bitmapHeight_ = 0;
+    // The size the frame is drawn and presented at. The surface may be larger (see
+    // Paint), so anything that positions against the edge of the *frame* -- the
+    // notch shoulders, the dirty rectangle -- must use these, never the surface.
+    int frameWidth_ = 0;
+    int frameHeight_ = 0;
 
     ComPtr<ID2D1Factory> d2dFactory_;
     ComPtr<ID2D1DCRenderTarget> target_;
     IslandMenu::GlyphOutlineIcon pinIcon_;
     ComPtr<ID2D1Layer> pinIndicatorLayer_;
+    ComPtr<ID2D1Layer> artClipLayer_;   // re-used rounded-clip mask for the artwork
     ComPtr<ID2D1StrokeStyle> pinIndicatorStroke_;
     RECT timeDirty_ = {};          // device rectangle of the collapsed countdown text
     bool timeDirtyValid_ = false;

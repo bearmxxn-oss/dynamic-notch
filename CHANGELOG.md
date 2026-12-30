@@ -1,5 +1,28 @@
 # Dynamic Notch - changelog
 
+## 1.7.100
+
+- **The system accent stops being re-asked on every frame.** With the accent following Windows (or
+  a page accent set to it), `Renderer::EnsureBrushes` called `GetSystemAccentColor` for every
+  painted frame — a `GetModuleHandleW` + `GetProcAddress` and a `DwmGetColorizationColor`
+  round-trip, up to 240 times a second. The export is resolved once by a function-local static now
+  and the colour is kept for a second. A device accent only moves when the user moves it, and the
+  island already springs toward a new accent over ~300 ms, so a second of staleness cannot be seen.
+- **The backing surface is grown instead of rebuilt.** While a spring ran, the frame changed by a
+  pixel or two per draw, and every one of those replaced the DIB: a fresh `CreateDIBSection`
+  (memory Windows hands back zeroed, up to a few megabytes), a `DeleteObject`, and a `BindDC` onto
+  a brand-new surface. It is allocated in 32 px steps now and only ever grows;
+  `UpdateLayeredWindow` presents the frame's own rectangle, so the spare room is never shown.
+  Everything that positions against the edge of the *frame* — the notch shoulders, the dirty
+  rectangle — uses the frame size rather than the surface size, which is the same number it used
+  before, because the two used to be one.
+- **The artwork clip layer is kept.** `DrawAlbumArt` created an `ID2D1Layer` per call, i.e. per
+  frame the artwork was on screen. It is a member now, pushed and popped like the pin indicator's.
+- **Not verified:** there is no Windhawk compile and no Windows here, so none of the three can be
+  measured from this machine. All three are shape-for-shape refactors of calls that already ran,
+  not new behaviour; the surface change is the one to watch, because it is the only one that moves
+  an allocation boundary — if a frame ever comes out stale or clipped, that is where to look.
+
 ## 1.7.99
 
 - **The volume-OSD sweep stops paying for a flash that never happened.** Windows' volume popup is
