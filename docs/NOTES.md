@@ -48,6 +48,11 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
   la recherche de paroles garde l'artiste de la session. Jamais compilé ici. Voir §5.
 - **2026-12-29 (11)** — la **1.7.92 a compilé** chez lui et la ligne artiste s'affiche en
   entier : « ça marche nickel ». Première preuve qu'un build de cette série tourne pour de vrai.
+- **2026-12-29 (19)** — mod **1.7.99** : ce qui restait côté mod. Le balayage OSD garde ses 10 ms
+  seulement les 300 premières ms (là où un flash se verrait) puis passe à 60 ms : 200 réveils par
+  changement de volume deviennent 58. Et une lecture de fenêtre au premier plan, une fois par
+  seconde, alimentait un champ que personne ne lisait — supprimée. Rien d'autre ne restait de
+  gros, et je préfère le dire que remuer du code. Voir §5 (14).
 - **2026-12-29 (18)** — extension **3.9** : l'observateur de lignes ne travaille plus dans son
   propre callback. Sur un flood de 200 lignes mesuré en jsdom : 202 rescans de la liste touchant
   40 401 éléments deviennent 2 rescans touchant 201, mêmes boutons construits. Aucune ligne du
@@ -904,6 +909,53 @@ non versionné) : flood de 200 lignes ajoutées une par une, puis 400 nœuds en 
 
 **Prochaine action** : mettre la 3.9 et annoncer `[quick-queue] v3.9 ready` dans la console ; si
 un bouton manque à l'appel dans une vue, c'est le `flushRows()` qu'il faut regarder, pas l'ancre.
+
+
+---
+
+### 2026-12-29 (14) — 1.7.99 : et le notch, alors
+
+**Sa question** : « et le notch? » — après la 3.9 côté extension. Il restait deux postes de mon
+audit, tous deux laissés la fois d'avant parce qu'ils peuvent se voir. Un est fait, l'autre est
+expliqué et laissé.
+
+**Fait** (`mods/dynamic-notch.wh.cpp`, 1.7.99)
+
+- **Balayage OSD adaptatif.** Le popup de volume de Windows était masqué par un timer de 10 ms
+  pendant 2 s après chaque changement de volume : 200 réveils et 200 `FindWindowExW` par appui.
+  Ce qui attrape vraiment la fenêtre à l'apparition, c'est le hook `WinEvent` ; le timer n'est que
+  le filet. Les **300 premières ms** gardent 10 ms — c'est la seule fenêtre où un flash serait
+  visible — et le reste des 2 s passe à **60 ms**, encore bien plus rapide que le fondu de l'OSD.
+  200 réveils deviennent 58, et rien à l'écran ne peut le dire.
+- **Une lecture morte supprimée.** `UpdateSystemSnapshot` lisait la fenêtre au premier plan
+  (`GetForegroundWindow` + `GetWindowTextW` + trim à 42 caractères) **une fois par seconde** pour
+  remplir `foregroundTitle` — champ que **personne** ne lisait dans tout le fichier. Champ et
+  lecture supprimés ; le presse-papier, seul endroit qui veut une fenêtre au premier plan, la
+  demande lui-même.
+
+**Non fait, et pourquoi**
+
+- **Sauvegarde de conversation** : réécriture complète à chaque message. Le gain réel est de
+  l'ordre de la milliseconde par message ; le risque, lui, est un dernier message perdu si le mod
+  meurt dans la seconde qui suit. Rapport gain/risque défavorable : laissé tel quel.
+- **Cadence d'échantillonnage système** (1 s) : rabaisser quand rien n'affiche les chiffres
+  toucherait aussi le nom de l'appli au premier plan et le titre lu par d'autres chemins. Pas
+  assez sûr pour un gain de quelques microsecondes.
+
+**Vérifié** : 47 282 lignes toutes CRLF, zéro LF seul, accolades et parenthèses inchangées,
+`IsIgnorableForegroundWindow` toujours utilisé (aucun avertissement « unused » introduit — c'est
+exactement la faute de la 1.7.97).
+
+**Non vérifié**
+
+- Aucune compilation Windhawk. Le compte de réveils est de l'arithmétique ; le résultat visuel
+  (pas de flash) est un argument, pas une observation.
+- Le nombre « 58 » suppose un appui isolé : en maintenant la touche, le balayage reste à 60 ms
+  pendant que la fenêtre s'allonge, ce qui est voulu.
+
+**Prochaine action** : compiler la 1.7.99 et monter/baisser le volume à la molette en regardant le
+popup de Windows. S'il apparaît une fraction de seconde, `kOsdSlowMs` est à 60 et c'est lui qu'il
+faut redescendre — pas le hook.
 
 
 ---

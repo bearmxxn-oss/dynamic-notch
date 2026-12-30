@@ -15,7 +15,7 @@ Spicetify extension.
 
 | Path | What it is |
 | :--- | :--- |
-| `mods/dynamic-notch.wh.cpp` | the mod, 47,276 lines, `@version 1.7.98`, every line CRLF |
+| `mods/dynamic-notch.wh.cpp` | the mod, 47,282 lines, `@version 1.7.99`, every line CRLF |
 | `extensions/quick-queue.js` | the Spicetify extension, **3.9** — see `extensions/README.md` |
 | `CHANGELOG.md` | every version since 1.7.9, newest first |
 | `docs/CODE-GUIDE.md` | how the machinery is built: tool-mod pattern, threads, state, layout, bridges |
@@ -29,6 +29,9 @@ since, so the two differ by every change made after that version.
 
 ## State
 
+- **Mod 1.7.99** — the Windows volume-OSD sweep keeps its 10 ms pace only for the first 300 ms
+  where a flash could be seen and drops to 60 ms after that (200 wake-ups per volume change
+  become 58), and a per-second foreground-window query nothing ever read is gone.
 - **Mod 1.7.98** — the bridge stopped waiting out a poll interval: the extension holds its
   request open and the mod answers it the moment a command is queued, so a command lands in
   milliseconds instead of up to 800 ms — and an idle bridge sends one request every ten
