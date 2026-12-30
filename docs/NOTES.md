@@ -48,6 +48,12 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
   la recherche de paroles garde l'artiste de la session. Jamais compilé ici. Voir §5.
 - **2026-12-29 (11)** — la **1.7.92 a compilé** chez lui et la ligne artiste s'affiche en
   entier : « ça marche nickel ». Première preuve qu'un build de cette série tourne pour de vrai.
+- **2026-12-29 (20)** — extension **3.10** : la file était relue **par ligne et par frame**.
+  `queuedUris()` reconstruit un Set sur toute la file du lecteur, et `processRow` l'appelait pour
+  chaque ligne. Vue de 200 lignes sur une file de 500 titres : 402 000 copies d'uri par rendu.
+  Mesuré en jsdom : 804 Sets nourris de 402 000 éléments deviennent 4 Sets nourris de 2 000, mêmes
+  boutons. Côté mod, rien de neuf : le gros candidat (la copie de l'état par frame, avec la
+  pochette) était **déjà** éludée par génération depuis une version antérieure. Voir §5 (15).
 - **2026-12-29 (19)** — mod **1.7.99** : ce qui restait côté mod. Le balayage OSD garde ses 10 ms
   seulement les 300 premières ms (là où un flash se verrait) puis passe à 60 ms : 200 réveils par
   changement de volume deviennent 58. Et une lecture de fenêtre au premier plan, une fois par
@@ -956,6 +962,57 @@ exactement la faute de la 1.7.97).
 **Prochaine action** : compiler la 1.7.99 et monter/baisser le volume à la molette en regardant le
 popup de Windows. S'il apparaît une fraction de seconde, `kOsdSlowMs` est à 60 et c'est lui qu'il
 faut redescendre — pas le hook.
+
+
+---
+
+### 2026-12-29 (15) — 3.10 : la file relue par ligne, et ce que le mod n'a plus
+
+**Sa question** : « tu penses opti aussi sans casser et sans rendre plus lent? » — deuxième passe,
+après la 3.9 et la 1.7.99.
+
+**Le coût trouvé** : `queuedUris()` construit un `Set` neuf à partir de **toute** la file du
+lecteur (un `map` sur chaque élément, puis le Set). `processRow` l'appelait une fois par ligne, et
+`buildButton` trois fois par bouton construit. Vue de 200 lignes sur une file de 500 titres :
+**402 000 copies d'uri par rendu**, pour une réponse qui ne peut pas changer à l'intérieur d'une
+frame.
+
+**Fait** (`extensions/quick-queue.js`, 3.10)
+
+- Le Set est construit **une fois par frame** dans `flushRows()` et passé à
+  `processRow(row, queued)`.
+- `buildButton(likesClassList, uri, queued)` prend le même Set au lieu de le reconstruire trois
+  fois.
+- Sans argument — c'est ce que fait la poignée console `__quickQueue.processRow(element)` — elle
+  se construit le sien, exactement comme avant.
+
+**Vérifié** — jsdom, les deux fichiers côte à côte, 200 lignes ajoutées d'un coup, file simulée de
+500 titres, puis une ligne recyclée sur un uri déjà en file :
+
+| | 3.9 | 3.10 |
+| :--- | ---: | ---: |
+| Sets construits | 804 | **4** |
+| éléments versés dans ces Sets | 402 000 | **2 000** |
+| boutons construits | 200 | 200 |
+| ligne recyclée sur un uri en file | repeinte « queued » | repeinte « queued » |
+
+**Côté mod : rien, et voici la preuve.** J'ai rouvert le plus gros candidat possible — la copie de
+`SharedState` par itération de la boucle de rendu, qui embarque la pochette. Elle est **déjà**
+éludée : `BitmapPixels::operator=` compare les générations et ne recopie les pixels que si l'image
+a changé (commentaire d'origine : « évite de copier 262 KB de pochette à chaque itération »). Les
+générations sont posées par tous les décodeurs (7358, 7444, 11664, 13324, et les images Siri). Le
+reste de la structure, ce sont des chaînes courtes. Conclusion honnête : il n'y a plus de poste
+comparable côté mod, et je préfère ça à remuer 87 appels `bgra` pour gagner des microsecondes.
+
+**Non vérifié**
+
+- Aucun Spotify réel : les rapports tiennent, les durées absolues non.
+- La file simulée est un tableau plat ; la vraie `_queueState.queued` peut être plus courte ou plus
+  longue, ce qui change l'échelle du gain, pas son sens.
+
+**Prochaine action** : mettre la 3.10, vérifier que les boutons répondent immédiatement au clic
+(l'état « queued » vient du Set de la frame, donc d'un clic à l'autre il est recalculé — `sync()`
+continue de le relire lui-même, c'est voulu).
 
 
 ---

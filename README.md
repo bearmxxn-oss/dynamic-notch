@@ -16,7 +16,7 @@ Spicetify extension.
 | Path | What it is |
 | :--- | :--- |
 | `mods/dynamic-notch.wh.cpp` | the mod, 47,282 lines, `@version 1.7.99`, every line CRLF |
-| `extensions/quick-queue.js` | the Spicetify extension, **3.9** — see `extensions/README.md` |
+| `extensions/quick-queue.js` | the Spicetify extension, **3.10** — see `extensions/README.md` |
 | `CHANGELOG.md` | every version since 1.7.9, newest first |
 | `docs/CODE-GUIDE.md` | how the machinery is built: tool-mod pattern, threads, state, layout, bridges |
 | `docs/AI-README.md` | what to do and what not to touch, the line map, the open work |
@@ -51,6 +51,9 @@ since, so the two differ by every change made after that version.
 - **Mod 1.7.93** — a queued track gets eight seconds to be confirmed instead of two and a half,
   and a late answer no longer claims nothing happened; the mod log reports the liked-songs index
   the tie-breaking depends on.
+- **Extension 3.10** — the set of queued uris is built once per frame instead of once per row:
+  on a 200-row view over a 500-track queue, 804 Sets fed with 402,000 elements become 4 Sets fed
+  with 2,000, for the same buttons and the same queued marks.
 - **Extension 3.9** — the row observer only collects what changed and looks at it once per
   frame, instead of running a `closest()` and a row query per added node: on a 200-row flood
   that is 2 row-list rescans touching 201 elements, down from 202 rescans touching 40,401, with

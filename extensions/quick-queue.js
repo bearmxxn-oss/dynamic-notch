@@ -14,7 +14,7 @@
     "use strict";
 
     const TAG = "[quick-queue]";
-    const VERSION = "3.9";
+    const VERSION = "3.10";
     const log = (...args) => console.log(TAG, ...args);
 
     // ── the queue itself ────────────────────────────────────────────────────
@@ -346,7 +346,7 @@
         wrapper.dataset.queued = String(queued);
     }
 
-    function buildButton(likesClassList, uri) {
+    function buildButton(likesClassList, uri, queued) {
         const wrapper = document.createElement("div");
         wrapper.className = WRAPPER_CLASS;
         wrapper.style.display = "contents";
@@ -387,8 +387,9 @@
             sync(button);
         });
         wrapper.appendChild(button);
-        paintButton(button, queuedUris().has(uri));
-        wrapper.dataset.queued = String(queuedUris().has(uri));
+        const alreadyQueued = (queued || queuedUris()).has(uri);
+        paintButton(button, alreadyQueued);
+        wrapper.dataset.queued = String(alreadyQueued);
         return { wrapper, button };
     }
 
@@ -485,7 +486,11 @@
         return cell.firstElementChild || last;
     }
 
-    function processRow(row) {
+    // `queued` is the set of uris already in the queue, built once per frame by the caller.
+    // Rebuilding it here meant one Set over the whole queue *per row*: on a 500-track queue and
+    // 200 rows that is 100,000 uri copies per frame, for an answer that cannot change inside a
+    // frame. Called without it (the console handle does) it builds its own, as before.
+    function processRow(row, queued) {
         stats.passes += 1;
         // The anchor has to exist in every view and stay put while hover comes and goes, so
         // it is remembered per row and only looked for again when it is really gone.
@@ -514,7 +519,7 @@
                 stats.throttled += 1;
                 return null;
             }
-            const built = buildButton(likeButton.classList.value, uri);
+            const built = buildButton(likeButton.classList.value, uri, queued);
             built.wrapper.dataset.uri = uri;
             anchorCell.insertBefore(built.wrapper, likeButton);
             wrapper = built.wrapper;
@@ -529,11 +534,11 @@
             noteWrite(row);
             stats.moved += 1;
         }
-        const queued = queuedUris().has(uri);
+        const isQueued = (queued || queuedUris()).has(uri);
         // Only touch the button when its state actually changed, so repeated mutations do not
         // repaint it.
-        if (wrapper.dataset.queued !== String(queued)) {
-            paintButton(wrapper.firstElementChild, queued);
+        if (wrapper.dataset.queued !== String(isQueued)) {
+            paintButton(wrapper.firstElementChild, isQueued);
             wrapper.dataset.queued = String(queued);
             stats.repainted += 1;
         }
@@ -605,7 +610,9 @@
         }
         const rows = [...pendingRows];
         pendingRows.clear();
-        for (const row of rows) if (row.isConnected) processRow(row);
+        if (!rows.length) return;
+        const queued = queuedUris();   // one look at the queue for the whole frame
+        for (const row of rows) if (row.isConnected) processRow(row, queued);
     }
 
     let rowObserver = null;
