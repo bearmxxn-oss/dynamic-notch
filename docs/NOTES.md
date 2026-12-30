@@ -90,6 +90,17 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
 
 > Chronologique inversé. Chaque entrée : la décision, puis la raison — pas l'inverse.
 
+- **2026-12-29 — Mod en raw, extension en téléchargement.** Ses mots : « je veux le raw file
+  SEULEMENT pour le notch, le quick-queue je veux juste le télécharger normal ». Ceci contredit
+  l'entrée du 2026-12-29 qui disait « les deux fichiers se donnent en raw » : le raw d'un `.js`
+  s'affiche dans l'onglet, il ne se récupère pas, alors que le mod se relit très bien en raw.
+  Convention retenue : le mod → lien **raw** ; l'extension → la **page du fichier**
+  (`github.com/.../blob/main/extensions/quick-queue.js`), d'où le bouton *Download raw file*
+  donne exactement `quick-queue.js`. Repli si GitHub change encore : l'archive du tag
+  (`.../archive/refs/tags/vX.Y.Z.zip`), qui télécharge pour de vrai, elle.
+  Un asset de release ferait un vrai téléchargement en un clic, mais il s'envoie sur
+  `uploads.github.com`, hors de portée du bac à sable : essayé le 2026-12-29 pour v1.7.98,
+  `EOF`, aucun asset créé. C'est la même limite que l'entrée du 2026-12-29 sur l'archive.
 - **2026-12-29 — Le prompt intégré ne prescrit plus de ton ; le ton vient des consignes.**
   Ses mots : « on garde par contre la partie ou il parle chill ». Le prompt disait « naturelle,
   concise, chaleureuse et pertinente » et ses consignes personnalisées disaient autre chose,
