@@ -16,7 +16,7 @@ Spicetify extension.
 | Path | What it is |
 | :--- | :--- |
 | `mods/dynamic-notch.wh.cpp` | the mod, 47,276 lines, `@version 1.7.98`, every line CRLF |
-| `extensions/quick-queue.js` | the Spicetify extension, **3.8** — see `extensions/README.md` |
+| `extensions/quick-queue.js` | the Spicetify extension, **3.9** — see `extensions/README.md` |
 | `CHANGELOG.md` | every version since 1.7.9, newest first |
 | `docs/CODE-GUIDE.md` | how the machinery is built: tool-mod pattern, threads, state, layout, bridges |
 | `docs/AI-README.md` | what to do and what not to touch, the line map, the open work |
@@ -48,6 +48,10 @@ since, so the two differ by every change made after that version.
 - **Mod 1.7.93** — a queued track gets eight seconds to be confirmed instead of two and a half,
   and a late answer no longer claims nothing happened; the mod log reports the liked-songs index
   the tie-breaking depends on.
+- **Extension 3.9** — the row observer only collects what changed and looks at it once per
+  frame, instead of running a `closest()` and a row query per added node: on a 200-row flood
+  that is 2 row-list rescans touching 201 elements, down from 202 rescans touching 40,401, with
+  the same buttons built. The liked-songs index also breathes 120 ms between its ten pages.
 - **Extension 3.8** — asks the mod once and waits for the answer instead of asking every 800 ms,
   on a mod that says it holds (`/ping` → `"hold": true`); an older mod is polled exactly as
   before, and a hold that answers too fast falls back to the plain interval instead of spinning.
