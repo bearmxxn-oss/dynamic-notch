@@ -14,7 +14,7 @@
     "use strict";
 
     const TAG = "[quick-queue]";
-    const VERSION = "3.11";
+    const VERSION = "3.12";
     const log = (...args) => console.log(TAG, ...args);
 
     // ── the queue itself ────────────────────────────────────────────────────
@@ -1155,9 +1155,10 @@
     // "qs" used to sleep a quarter of a second and hope. Now it waits until the track is
     // really at the head of the queue, and skips the moment it is: usually a couple of
     // polls, and bounded so a build without a queue accessor still works.
-    async function queueThenSkip(uri) {
-        const added = await addToQueue([uri]);
-        if (!added) return false;
+    // Waits until the queue really holds `uri` at its head, then skips onto it. Split out of
+    // queueThenSkip so an album can use it too: for "qs <album>" the head is the album's first
+    // track, and the same wait is what keeps the skip from landing before the queue has it.
+    async function skipWhenQueued(uri) {
         const deadline = Date.now() + 1500;
         let landed = false;
         while (Date.now() < deadline) {
@@ -1169,6 +1170,12 @@
         }
         if (!landed) await sleep(200);   // no queue accessor on this build: one short beat
         await skipToNext();
+    }
+
+    async function queueThenSkip(uri) {
+        const added = await addToQueue([uri]);
+        if (!added) return false;
+        await skipWhenQueued(uri);
         return true;
     }
 
@@ -1190,6 +1197,25 @@
         return track.artist ? `${name} - ${track.artist}` : name;
     }
 
+    // Queues every track of an album, in album order, and -- for "qs <album>" -- skips onto the
+    // first one once the queue holds it. One function, because the album verb and the fallback
+    // below it must behave the same: the user cannot tell which one answered.
+    async function queueAlbumTracks(album, skip, target) {
+        const tracks = await tracksOf(album.uri);
+        if (!tracks.length) {
+            return { ok: false, message: `nothing to queue in ${describeAlbum(album)}` };
+        }
+        const added = await addToQueue(tracks);
+        if (!added) return { ok: false, message: "the queue refused it" };
+        const count = `${added} track${added === 1 ? "" : "s"}`;
+        const where = `${describeAlbum(album)} for ${JSON.stringify(target)}`;
+        if (skip) {
+            await skipWhenQueued(tracks[0]);
+            return { ok: true, message: `queued ${count} from ${where} and skipped to it` };
+        }
+        return { ok: true, message: `queued ${count} from ${where}` };
+    }
+
     async function runCommand(command) {
         let message = "";
         let ok = false;
@@ -1200,35 +1226,41 @@
             const target = wantsShorthand ? stripShorthand(command.target) : command.target;
             const queueVerb = command.verb === "queue" || command.verb === "queskip";
             const albumVerb = command.verb === "queuealbum";
+            let albumMode = albumVerb;
             const picked = albumVerb ? await resolveAlbum(target) : await resolveTarget(target);
-            const found = picked ? (albumVerb ? picked.album : picked.track) : null;
-            const track = found;   // the verbs below still speak of a track unless albumVerb
-            const rivals = picked ? picked.rivals : [];
+            let found = picked ? (albumVerb ? picked.album : picked.track) : null;
+            let rivals = picked ? picked.rivals : [];
+            // "qs random access memories" is an album asked for through the track shorthand,
+            // and a track search can only ever answer "nothing found" to it -- which is exactly
+            // what the island reported. The album search is tried before giving up, and only
+            // when the track search found nothing, so a real title is never second-guessed.
+            if (!found && queueVerb) {
+                const asAlbum = await resolveAlbum(target);
+                if (asAlbum.album) {
+                    log("no track for", JSON.stringify(target), "- trying it as an album");
+                    found = asAlbum.album;
+                    rivals = asAlbum.rivals;
+                    albumMode = true;
+                }
+            }
+            const track = albumMode ? null : found;   // the verbs below speak of a track
             if (!found) {
                 message = `nothing found for "${target}"`;
-            } else if (rivals.length && (queueVerb || albumVerb)) {
+            } else if (rivals.length && (queueVerb || albumMode)) {
                 // Nothing is queued, and the answer names the candidates: the next thing the
                 // user says ("touch daft punk") decides it, because naming the artist is the
                 // strongest signal the scorer has.
                 const names = [found, ...rivals]
-                    .map(albumVerb ? describeAlbum : describeTrack).join(" / ");
-                message = (albumVerb ? `ambiguous album: ${names}` : `ambiguous: ${names}`) +
+                    .map(albumMode ? describeAlbum : describeTrack).join(" / ");
+                message = (albumMode ? `ambiguous album: ${names}` : `ambiguous: ${names}`) +
                     " - nothing queued, name the artist";
-            } else if (albumVerb) {
+            } else if (albumMode) {
                 // The queue takes tracks, so the album is read for its list first and the
                 // tracks go in album order. The count comes back from addToQueue, and the
                 // answer says what was accepted rather than what was asked for.
-                const albumTracks = await tracksOf(found.uri);
-                if (!albumTracks.length) {
-                    message = `nothing to queue in ${describeAlbum(found)}`;
-                } else {
-                    const added = await addToQueue(albumTracks);
-                    ok = added > 0;
-                    message = ok
-                        ? `queued ${added} track${added === 1 ? "" : "s"} from ` +
-                          `${describeAlbum(found)} for ${JSON.stringify(target)}`
-                        : "the queue refused it";
-                }
+                const queuedAlbum = await queueAlbumTracks(found, command.verb === "queskip", target);
+                ok = queuedAlbum.ok;
+                message = queuedAlbum.message;
             } else if (command.verb === "queue") {
                 const added = await addToQueue([track.uri]);
                 ok = added > 0;
