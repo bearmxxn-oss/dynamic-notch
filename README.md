@@ -16,7 +16,7 @@ Spicetify extension.
 | Path | What it is |
 | :--- | :--- |
 | `mods/dynamic-notch.wh.cpp` | the mod, 47,373 lines, `@version 1.7.101`, every line CRLF |
-| `extensions/quick-queue.js` | the Spicetify extension, **3.11** — see `extensions/README.md` |
+| `extensions/quick-queue.js` | the Spicetify extension, **3.12** — see `extensions/README.md` |
 | `CHANGELOG.md` | every version since 1.7.9, newest first |
 | `docs/CODE-GUIDE.md` | how the machinery is built: tool-mod pattern, threads, state, layout, bridges |
 | `docs/AI-README.md` | what to do and what not to touch, the line map, the open work |
@@ -29,6 +29,10 @@ since, so the two differ by every change made after that version.
 
 ## State
 
+- **Extension 3.12** — `qs random access memories` now works: when the track search finds nothing,
+  the same text is retried as an album, its tracks go into the queue in album order, and `qs` skips
+  onto the first one. A real title is never second-guessed, because the fallback only runs on
+  "nothing found". No mod line changed, so no new mod version.
 - **Mod 1.7.101 + extension 3.11** — "put the whole album on" finally has a tag of its own:
   `SPOTIFY_QUEUE_ALBUM` searches albums instead of tracks, reads the release's track list and
   fills the queue in album order, through the same bridge. Both prompts document it, the direct

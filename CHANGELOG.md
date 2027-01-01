@@ -1,5 +1,24 @@
 # Dynamic Notch - changelog
 
+## Extension 3.12
+
+- **`qs random access memories` works.** 3.11 added the album verb, but the shorthand the user
+  actually types — `q` and `qs` — still went to the track search, which can only answer "nothing
+  found" to an album title. That is the report that came back: "Je cherche « random access
+  memories » et je le mets dans la file" then "nothing found", word for word. When the track search
+  finds nothing and the verb is `queue` or `queskip`, the extension now retries the same text as an
+  album: every track goes into the queue in album order, and `qs` skips onto the first one once the
+  queue really holds it (the same wait a single-track `qs` does, moved into `skipWhenQueued` so both
+  use it).
+- The fallback only runs when the track search found **nothing**, so a real title is never
+  second-guessed: "q get lucky" still queues one track.
+- Ambiguity still stops rather than guesses: two albums on the same score answer
+  `ambiguous album: …` and nothing is queued.
+- Measured in jsdom through the real bridge: `queskip` + "qs random access memories" queues 13
+  tracks in album order and skips once; `queue` + "q get lucky" queues exactly
+  "Get Lucky - Daft Punk"; `queuealbum` still queues 13; `qs zzzqqq` queues nothing and says
+  "nothing found for \"zzzqqq\"".
+
 ## 1.7.101
 
 - **A whole album can go into the queue.** "Put the whole album on" had nowhere to go:

@@ -1,6 +1,6 @@
 # The Spicetify extension
 
-`quick-queue.js` — **3.11**, one IIFE, no build step, no dependencies, no settings screen and no
+`quick-queue.js` — **3.12**, one IIFE, no build step, no dependencies, no settings screen and no
 toast. It does two things: injects one queue button into each track row, and
 serves the mod over the loopback bridge (verbs `play`, `queue`, `queskip`, `queuealbum`, `liked`,
 `lyrics`).
@@ -13,9 +13,20 @@ spicetify config extensions quick-queue.js
 spicetify apply
 ```
 
-The `VERSION` constant in the file is the authority on what is in it. It says `3.11`, which is
+The `VERSION` constant in the file is the authority on what is in it. It says `3.12`, which is
 the version `CHANGELOG.md` describes. The scoring half is still the one 3.4 wrote down in
 `docs/AI-README.md` §9, plus the tie rule 3.6 adds below.
+
+## What 3.12 changed
+
+The shorthand the user actually types still went to the track search, so `qs random access
+memories` answered "nothing found" even with 3.11 installed. When the track search finds nothing and
+the verb is `queue` or `queskip`, the same text is now retried as an album: `queueAlbumTracks` fills
+the queue in album order, and `qs` skips onto the first track once the queue holds it (the wait
+moved out of `queueThenSkip` into `skipWhenQueued`, shared by both). The fallback runs only on
+"nothing found", so "q get lucky" is untouched. Measured through the real bridge in jsdom: 13
+tracks + one skip for `qs random access memories`, exactly one track for `q get lucky`, and
+"nothing found for \"zzzqqq\"" when neither search has an answer.
 
 ## What 3.11 changed
 

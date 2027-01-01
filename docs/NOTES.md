@@ -18,7 +18,7 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
 
 ## 0. État en cinq lignes
 
-- **Mod : 1.7.101** (`mods/dynamic-notch.wh.cpp`, 47 373 lignes, CRLF, jamais compilé ici). **Extension : 3.11** (`quick-queue.js`).
+- **Mod : 1.7.101** (`mods/dynamic-notch.wh.cpp`, 47 373 lignes, CRLF, jamais compilé ici). **Extension : 3.12** (`quick-queue.js`).
 - Dernier livré : 1.7.90 (curseur du prompt), 1.7.91 (couleur d'accent), extension 3.4 (départage par les likés).
 - Ouvert et bloquant : **décalage horizontal de l'îlot** — instrumenté, deux questions sans réponse.
 - Ouvert et non commencé : **hit boxes des trois textes de la carte média** (tâche 58), drag-to-select dans le prompt.
@@ -48,6 +48,13 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
   la recherche de paroles garde l'artiste de la session. Jamais compilé ici. Voir §5.
 - **2026-12-29 (11)** — la **1.7.92 a compilé** chez lui et la ligne artiste s'affiche en
   entier : « ça marche nickel ». Première preuve qu'un build de cette série tourne pour de vrai.
+- **2026-12-29 (23)** — il avait tapé **`qs random access memories`**, donc le raccourci `qs` est
+  parti dans la recherche de titres et la 3.11 n'a jamais été consultée : « nothing found », mot
+  pour mot. Extension **3.12** : quand la recherche de titres ne trouve rien et que le verbe est
+  `queue`/`queskip`, le même texte est retenté comme un album, ses pistes entrent dans l'ordre, et
+  `qs` saute sur la première. Le repli ne tourne que sur « rien trouvé », donc un vrai titre n'est
+  jamais remis en cause. Mesuré sur le vrai pont en jsdom : 13 pistes + un saut pour
+  `qs random access memories`, un seul titre pour `q get lucky`. Voir §5 (19).
 - **2026-12-29 (22)** — « il peut pas mettre d'album entier » : vrai, et il n'y avait rien pour.
   `SPOTIFY_QUEUE` ne met qu'un titre, `SPOTIFY_ALBUM` n'ouvre que la page, donc un titre d'album
   partait dans la recherche de titres et l'extension répondait « nothing found ». Nouvelle balise
@@ -1174,6 +1181,48 @@ la recherche de l'album et le verbe.
 **Prochaine action** : poser la 3.11 dans Spicetify, puis demander « mets l'album entier Random
 Access Memories » et vérifier deux choses dans l'ordre : la ligne du log Windhawk
 `Siri queue: ...` (le verdict) et le nombre de pistes réellement arrivées dans la file Spotify.
+
+### 2026-12-29 (19) — 3.12 : « qs random access memories » retombe sur l'album
+
+**Sa remarque** : « ça marche quand meme pas », capture à l'appui — il a tapé **`qs random access
+memories`**, et la réponse est encore « nothing found for "random access memories" ».
+
+**Pourquoi la 3.11 ne suffisait pas** : `q` et `qs` sont le raccourci de l'utilisateur, lu par
+`SiriDetectDirectPcIntent` côté mod **avant** tout modèle, et envoyé à l'extension comme un verbe
+`queue`/`queskip` — donc une recherche de **titres**. Un titre d'album n'y a jamais de candidat,
+d'où « nothing found », exactement comme avant la 3.11. La balise `SPOTIFY_QUEUE_ALBUM` existe mais
+personne ne la lui a demandée : il n'a pas écrit de phrase, il a écrit son raccourci.
+
+**Fait** (`extensions/quick-queue.js`, 3.12)
+
+- Le repli : si la recherche de titres ne rend **rien** et que le verbe est `queue` ou `queskip`, le
+  même texte est recherché comme album (`resolveAlbum`), et c'est l'album qui remplit la file.
+- `queueAlbumTracks(album, skip, target)` : une seule fonction pour le verbe `queuealbum` et pour le
+  repli — même message, même ordre, même compte.
+- `skipWhenQueued(uri)` sorti de `queueThenSkip` : l'attente « la file contient vraiment cette piste
+  à sa tête, alors je saute » sert maintenant au titre simple et à la première piste de l'album.
+- Une ambiguïté d'album arrête tout et pose la question (`ambiguous album: …`), comme pour un titre.
+
+**Pourquoi le repli ne peut pas se tromper de titre** : il ne tourne que si la recherche de titres
+n'a **aucun** candidat au-dessus du seuil. Un titre qui existe est donc toujours choisi avant qu'on
+parle d'album.
+
+**Mesuré** — jsdom, le vrai pont (`/ping` → `/next` → `/result`), Spotify simulé, quatre cas :
+
+| cas | file | message |
+| :--- | :--- | :--- |
+| `queskip` « qs random access memories » | **13 pistes** dans l'ordre de l'album, 1 saut | `queued 13 tracks from Random Access Memories - Daft Punk for "random access memories" and skipped to it` |
+| `queue` « q get lucky » (2 candidats) | 1 piste : `Get Lucky` | `queued Get Lucky - Daft Punk for "get lucky"` |
+| `queuealbum` « random access memories daft punk » | 13 pistes | `queued 13 tracks from Random Access Memories - Daft Punk for …` |
+| `queskip` « qs zzzqqq » | 0 | `nothing found for "zzzqqq"` |
+
+**Non vérifié** : aucun Spotify réel — la forme exacte de la file après 13 ajouts, et le temps que
+met `skipWhenQueued` à voir la première piste à la tête, ne sont pas observés. Aucune compilation
+Windhawk non plus, mais aucune ligne du mod n'a bougé : pas de nouvelle version du mod, pas de tag.
+
+**Prochaine action** : poser la 3.12, retaper `qs random access memories`, et lire la ligne du log
+Windhawk ainsi que le nombre de pistes arrivées dans la file. Si la file ne reçoit qu'une piste,
+c'est `addToQueue` qui a coupé, pas la recherche : le message dira combien il en a accepté.
 
 ---
 
