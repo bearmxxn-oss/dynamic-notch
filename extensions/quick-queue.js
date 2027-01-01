@@ -14,7 +14,7 @@
     "use strict";
 
     const TAG = "[quick-queue]";
-    const VERSION = "3.10";
+    const VERSION = "3.11";
     const log = (...args) => console.log(TAG, ...args);
 
     // ── the queue itself ────────────────────────────────────────────────────
@@ -249,6 +249,11 @@
                 }
             } else if (uri.startsWith("spotify:album:")) {
                 if (P.AlbumAPI?.getAlbum) collectQueueTracks(await P.AlbumAPI.getAlbum(uri), out, 0);
+                // Some builds answer getAlbum without the track list on it; the tracks have a
+                // call of their own, and it is only asked for when the first answer was empty.
+                if (!out.length && P.AlbumAPI?.getAlbumTracks) {
+                    collectQueueTracks(await P.AlbumAPI.getAlbumTracks(uri), out, 0);
+                }
             } else {
                 // PlaylistAPI.getContents is the call the client itself pages through
                 if (P.PlaylistAPI?.getContents) {
@@ -852,10 +857,15 @@
         return out;
     }
 
-    function scoreTrack(track, query) {
+    // What the score is worth on the names alone: what was asked, against what the
+    // candidate is called. Shared by tracks and albums -- an album is asked for by title and
+    // artist exactly like a track, and only the library tie-break further down is
+    // track-specific. Splitting it here is what makes the album search score the same way
+    // instead of carrying a look-alike copy of this arithmetic.
+    function scoreNameAndArtist(rawName, rawArtist, query) {
         const wanted = normalizeText(query);
-        const name = normalizeText(track.name);
-        const artist = normalizeText(track.artist);
+        const name = normalizeText(rawName);
+        const artist = normalizeText(rawArtist);
         let score = 0;
         if (name && name === wanted) score += 100;
         else if (name && wanted.includes(name)) score += 55;
@@ -879,10 +889,14 @@
             // whoever the user happened to like more.
             if (named) score += 240;
         }
+        return score;
+    }
+
+    function scoreTrack(track, query) {
+        const score = scoreNameAndArtist(track.name, track.artist, query);
         // The library only breaks ties or lifts a real name match; it never rescues a
         // candidate that has nothing to do with what was asked.
-        if (score >= MIN_SCORE) score += affinityOf(track);
-        return score;
+        return score >= MIN_SCORE ? score + affinityOf(track) : score;
     }
 
     // A candidate with nothing in common with the request is not an answer, it is a
@@ -993,6 +1007,124 @@
         return searchTrack(target);
     }
 
+    // ── albums ──────────────────────────────────────────────────────────────
+    // "mets l'album entier" asks for a container, not a track: the queue accepts tracks
+    // only, so an album has to be found by name, read for its track list, and then filled
+    // in order. The search below is the track search with type=album and without the
+    // library tie-break, which means nothing for a release.
+    function collectAlbums(value, depth, out) {
+        if (depth > 10 || value == null || out.length > 40) return out;
+        if (Array.isArray(value)) {
+            for (const item of value) collectAlbums(item, depth + 1, out);
+            return out;
+        }
+        if (typeof value !== "object") return out;
+        const uri = value.uri || value.albumUri;
+        if (typeof uri === "string" && uri.startsWith("spotify:album:")) {
+            out.push({ uri, name: value.name || value.title || "", artist: artistNameOf(value) });
+        }
+        for (const key of Object.keys(value)) {
+            const child = value[key];
+            if (child && typeof child === "object") collectAlbums(child, depth + 1, out);
+        }
+        return out;
+    }
+
+    function describeAlbum(album) {
+        if (!album) return "";
+        const name = album.name || album.uri;
+        return album.artist ? `${name} - ${album.artist}` : name;
+    }
+
+    function pickAlbum(value, query) {
+        const albums = collectAlbums(value, 0, []);
+        if (!albums.length) return { album: null, rivals: [] };
+        let best = albums[0];
+        let bestScore = scoreNameAndArtist(best.name, best.artist, query);
+        for (const album of albums.slice(1)) {
+            const score = scoreNameAndArtist(album.name, album.artist, query);
+            if (score > bestScore) {
+                best = album;
+                bestScore = score;
+            }
+        }
+        if (bestScore < MIN_SCORE) {
+            log("album search rejected", albums.length, "candidate(s): nothing close to",
+                JSON.stringify(query));
+            return { album: null, rivals: [] };
+        }
+        const seen = new Set();
+        const unique = albums.filter((a) => (seen.has(a.uri) ? false : (seen.add(a.uri), true)));
+        log("album search picked", describeAlbum(best), "of", unique.length, "candidate(s)");
+        // Same rule as tracks: a different artist on the identical score is a question, not a
+        // result -- two albums called "Greatest Hits" are two albums.
+        const bestArtist = normalizeText(best.artist);
+        const rivals = [];
+        for (const album of unique) {
+            if (album.uri === best.uri) continue;
+            if (normalizeText(album.artist) === bestArtist) continue;
+            if (scoreNameAndArtist(album.name, album.artist, query) !== bestScore) continue;
+            if (rivals.some((r) => normalizeText(r.artist) === normalizeText(album.artist))) continue;
+            rivals.push(album);
+            if (rivals.length >= 3) break;
+        }
+        if (rivals.length) {
+            log("album search ambiguous:", [best, ...rivals].map(describeAlbum).join(" / "));
+        }
+        return { album: best, rivals };
+    }
+
+    async function searchAlbum(query) {
+        const encoded = encodeURIComponent(query);
+        const searchUri = Spicetify.URI?.fromString
+            ? Spicetify.URI.fromString(`spotify:search:${query}`)
+            : `spotify:search:${query}`;
+        const attempts = [
+            async () =>
+                Spicetify.CosmosAsync?.get?.(
+                    `https://api.spotify.com/v1/search?q=${encoded}&type=album&limit=10`
+                ),
+            async () =>
+                Spicetify.Platform?.SearchAPI?.requestSearch?.({ uri: searchUri, query, limit: 10 }),
+            async () => Spicetify.Platform?.SearchAPI?.requestSearch?.({ query, limit: 10 }),
+        ];
+        const definitions = Spicetify.GraphQL?.Definitions;
+        if (definitions && typeof definitions === "object") {
+            for (const [name, definition] of Object.entries(definitions)) {
+                if (!/search/i.test(name) || !definition) continue;
+                attempts.push(async () =>
+                    Spicetify.GraphQL.Request(definition, {
+                        query,
+                        offset: 0,
+                        limit: 10,
+                        numberOfTopResults: 10,
+                        includeAudiobooks: false,
+                    })
+                );
+            }
+        }
+        for (const [index, attempt] of attempts.entries()) {
+            try {
+                const result = await attempt();
+                const picked = pickAlbum(result, query);
+                if (picked.album) {
+                    log("album search answered through strategy", index);
+                    return picked;
+                }
+            } catch (err) {
+                log("album search strategy", index, "failed", err && err.message ? err.message : err);
+            }
+        }
+        return { album: null, rivals: [] };
+    }
+
+    async function resolveAlbum(target) {
+        if (typeof target === "string" && target.startsWith("spotify:album:")) {
+            return { album: { uri: target, name: "", artist: "" }, rivals: [] };
+        }
+        return searchAlbum(target);
+    }
+
     // The user writes "q <title>" and "qs <title>" as a shorthand, and the model is told to
     // put the title alone in the tag -- but the prefix is stripped here too, so a model that
     // passes the sentence through cannot turn "q instant crush" into a search for that.
@@ -1062,19 +1194,41 @@
         let message = "";
         let ok = false;
         try {
-            const wantsShorthand = command.verb === "queue" || command.verb === "queskip";
+            const wantsShorthand =
+                command.verb === "queue" || command.verb === "queskip" ||
+                command.verb === "queuealbum";
             const target = wantsShorthand ? stripShorthand(command.target) : command.target;
-            const picked = await resolveTarget(target);
-            const track = picked ? picked.track : null;
+            const queueVerb = command.verb === "queue" || command.verb === "queskip";
+            const albumVerb = command.verb === "queuealbum";
+            const picked = albumVerb ? await resolveAlbum(target) : await resolveTarget(target);
+            const found = picked ? (albumVerb ? picked.album : picked.track) : null;
+            const track = found;   // the verbs below still speak of a track unless albumVerb
             const rivals = picked ? picked.rivals : [];
-            if (!track) {
+            if (!found) {
                 message = `nothing found for "${target}"`;
-            } else if (rivals.length && (command.verb === "queue" || command.verb === "queskip")) {
+            } else if (rivals.length && (queueVerb || albumVerb)) {
                 // Nothing is queued, and the answer names the candidates: the next thing the
                 // user says ("touch daft punk") decides it, because naming the artist is the
                 // strongest signal the scorer has.
-                message = `ambiguous: ${[track, ...rivals].map(describeTrack).join(" / ")}` +
+                const names = [found, ...rivals]
+                    .map(albumVerb ? describeAlbum : describeTrack).join(" / ");
+                message = (albumVerb ? `ambiguous album: ${names}` : `ambiguous: ${names}`) +
                     " - nothing queued, name the artist";
+            } else if (albumVerb) {
+                // The queue takes tracks, so the album is read for its list first and the
+                // tracks go in album order. The count comes back from addToQueue, and the
+                // answer says what was accepted rather than what was asked for.
+                const albumTracks = await tracksOf(found.uri);
+                if (!albumTracks.length) {
+                    message = `nothing to queue in ${describeAlbum(found)}`;
+                } else {
+                    const added = await addToQueue(albumTracks);
+                    ok = added > 0;
+                    message = ok
+                        ? `queued ${added} track${added === 1 ? "" : "s"} from ` +
+                          `${describeAlbum(found)} for ${JSON.stringify(target)}`
+                        : "the queue refused it";
+                }
             } else if (command.verb === "queue") {
                 const added = await addToQueue([track.uri]);
                 ok = added > 0;
@@ -1332,6 +1486,7 @@
         add: (uris) => addToQueue(uris),
         port: () => bridgePort,
         search: (query) => searchTrack(query),
+        searchAlbum: (query) => searchAlbum(query),
         poll: () => poll(),
         strip: (text) => stripShorthand(text),
         rows: () => document.querySelectorAll(`.${WRAPPER_CLASS}`).length,

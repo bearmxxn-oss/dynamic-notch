@@ -1,5 +1,38 @@
 # Dynamic Notch - changelog
 
+## 1.7.101
+
+- **A whole album can go into the queue.** "Put the whole album on" had nowhere to go:
+  `SPOTIFY_QUEUE` queues one track and `SPOTIFY_ALBUM` only opens the page, so an album title went
+  down the track path and the extension answered `nothing found for "random access memories"`. There
+  is a fourth tag now, `<<CMD:SPOTIFY_QUEUE_ALBUM:Random Access Memories Daft Punk>>`, written into
+  both prompts, carried over the same bridge with the verb `queuealbum`, and given the direct local
+  path a lone `q` already had — no model round trip, the bridge's answer is the answer.
+- **The prompt now says which of the three to pick**: an album that goes into the queue is
+  QUEUE_ALBUM, an album to look at is ALBUM, a whole artist is none of them.
+- **Its verdict speaks of albums**, like the rest of the pipeline: "Plusieurs albums portent ce
+  nom" instead of "Plusieurs titres", "l'album entier est dans la file" instead of "le titre".
+- Needs **Quick Queue 3.11**: an older extension answers `unknown verb "queuealbum"`, which the
+  island shows as it is rather than pretending the album went in.
+- **Not verified:** no Windhawk compile here, and no Spotify. What *is* measured is on the
+  extension side (below), which is the side that does the work.
+
+## Extension 3.11
+
+- **`queuealbum`** — the verb the mod now posts. The extension searches albums
+  (`type=album`, through the same CosmosAsync → SearchAPI → GraphQL ladder the track search uses),
+  scores them with the same name/artist arithmetic (the shared `scoreNameAndArtist`, without the
+  library tie-break, which means nothing for a release), reads the release's own track list
+  (`AlbumAPI.getAlbum`, and `getAlbumTracks` only when that answer carried no list) and queues
+  every track in album order.
+- Ambiguity keeps the track rule: two albums on an identical score by different artists queue
+  nothing and come back as `ambiguous album: …`, which the mod turns into a question.
+- Measured in jsdom, with the real bridge loop and a stubbed Spotify: a 13-track album goes in as
+  13 URIs in album order; a same-name Drumless edition and a cover band's album of the same title
+  are both rejected in favour of the exact match, and the cover band's album comes back as the
+  rival. The track path is untouched by the score split: "q get lucky" still picks
+  "Get Lucky - Daft Punk" over the radio edit of the same name.
+
 ## 1.7.100
 
 - **The system accent stops being re-asked on every frame.** With the accent following Windows (or

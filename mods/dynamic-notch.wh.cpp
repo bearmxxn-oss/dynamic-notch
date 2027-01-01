@@ -2,7 +2,7 @@
 // @id              dynamic-notch
 // @name            Dynamic Notch
 // @description     A living, breathing pill overlay for Windows: the music you are playing and its lyrics, the weather, the machine underneath, the files you drop on it and Siri AI, in one island at the top of the screen.
-// @version         1.7.100
+// @version         1.7.101
 // @author          mxxnbear
 // @include         windhawk.exe
 // @compilerOptions -lole32 -loleaut32 -lshcore -ld2d1 -ldwrite -ldwmapi -lgdi32 -luser32 -lshell32 -lruntimeobject -lwindowscodecs -lsetupapi -lwinhttp -lpdh -lwinmm -lcomdlg32 -lws2_32 -lcrypt32 -lbcrypt -ladvapi32
@@ -38385,9 +38385,16 @@ std::wstring SiriBridgeRun(const std::string& verb, const std::string& target, b
 // reply itself has already been written by then. The extension's own words go through when
 // it has any -- it is the side that knows what it really queued.
 void SiriQueueVerdict(const std::wstring& query, const std::wstring& verdict, bool answered,
-                      bool skip, bool fr) {
+                      bool skip, bool album, bool fr) {
     std::wstring text;
-    if (answered && verdict.rfind(L"ambiguous:", 0) == 0) {
+    if (answered && verdict.rfind(L"ambiguous album:", 0) == 0) {
+        // Same question as below, about a release instead of a song: two albums can carry
+        // one name, and the artist is what tells them apart.
+        std::wstring rest = verdict.substr(16);
+        text = (fr ? L"Plusieurs albums portent ce nom :" : L"Several albums carry that name:") +
+               rest +
+               (fr ? L" -- dis-moi lequel." : L" -- tell me which one.");
+    } else if (answered && verdict.rfind(L"ambiguous:", 0) == 0) {
         std::wstring rest = verdict.substr(10);
         text = (fr ? L"Plusieurs titres portent ce nom :" : L"Several tracks carry that name:") +
                rest +
@@ -38396,14 +38403,18 @@ void SiriQueueVerdict(const std::wstring& query, const std::wstring& verdict, bo
         text = verdict;
     } else if (answered) {
         text = fr ? L"« " + query + (skip ? L" » est dans la file et passe tout de suite."
-                                           : L" » est dans la file Spotify.")
+                                  : album ? L" » : l'album entier est dans la file Spotify."
+                                          : L" » est dans la file Spotify.")
                   : L"'" + query + (skip ? L"' is queued and comes next right away."
+                                  : album ? L"': the whole album is in the Spotify queue."
                                           : L"' is in the Spotify queue.");
     } else {
         text = fr ? L"« " + query + L" » : l'extension n'a pas répondu à temps. Regarde la "
-                    L"file Spotify, le titre y est peut-être déjà."
+                    L"file Spotify, " + (album ? L"l'album y est peut-être déjà."
+                                                : L"le titre y est peut-être déjà.")
                   : L"'" + query + L"': the extension did not answer in time. Check the Spotify "
-                    L"queue, the track may already be in it.";
+                    L"queue, " + (album ? L"the album may already be in it."
+                                        : L"the track may already be in it.");
     }
     {
         std::lock_guard<std::mutex> lock(g_siriMutex);
@@ -38426,6 +38437,11 @@ void SiriQueueVerdict(const std::wstring& query, const std::wstring& verdict, bo
 // <<CMD:SPOTIFY_QUEUE:...>> -- the one action the API route could never take. The text goes
 // to the extension, which searches for it and queues what it finds: no app id, no secret,
 // no token, nothing to configure beyond the extension itself.
+//
+// <<CMD:SPOTIFY_QUEUE_ALBUM:...>> is the same trip with a different verb: the extension
+// searches albums instead of tracks, reads the release's own track list and fills the queue
+// with it in album order. The mod never sees a track here -- the album name travels as text,
+// exactly like a title, because the extension is the side that can resolve it.
 std::wstring SiriSpotifyQueue(const std::wstring& rawQuery, const char* verb) {
     const bool fr = (g_uiLanguage.load(std::memory_order_relaxed) ==
                      static_cast<int>(UiLanguage::French));
@@ -38446,27 +38462,39 @@ std::wstring SiriSpotifyQueue(const std::wstring& rawQuery, const char* verb) {
                   : L"I didn't catch what to queue.";
     }
     const bool skip = verb != nullptr && strcmp(verb, "queskip") == 0;
+    const bool album = verb != nullptr && strcmp(verb, "queuealbum") == 0;
     if (!SiriBridgeAvailable()) {
         Wh_Log(L"Siri bridge: queue refused, no extension");
-        return fr ? L"L'extension Spicetify ne répond pas : la file ne peut être remplie que "
-                    L"par Spotify lui-même. Installe Quick Queue, ou demande-moi de lancer le titre."
-                  : L"The Spicetify extension is not answering: only Spotify itself can fill the "
-                    L"queue. Install Quick Queue, or ask me to play the track instead.";
+        return fr ? (album ? L"L'extension Spicetify ne répond pas : la file ne peut être remplie "
+                             L"que par Spotify lui-même. Installe Quick Queue, ou demande-moi "
+                             L"d'ouvrir l'album."
+                           : L"L'extension Spicetify ne répond pas : la file ne peut être remplie que "
+                             L"par Spotify lui-même. Installe Quick Queue, ou demande-moi de lancer le titre.")
+                  : (album ? L"The Spicetify extension is not answering: only Spotify itself can fill the "
+                             L"queue. Install Quick Queue, or ask me to open the album."
+                           : L"The Spicetify extension is not answering: only Spotify itself can fill the "
+                             L"queue. Install Quick Queue, or ask me to play the track instead.");
     }
     // Handed over, not waited on. The extension needs a search plus a queue round trip --
     // and for qs, a wait for the track to reach the head of the queue -- which is far longer
     // than a reply should block for. That wait is what froze the island, and what made a
     // command that had worked look like it had timed out. The verdict arrives on its own.
     std::string id;
-    if (!SiriBridgePost(skip ? "queskip" : "queue", SiriWideToUtf8(query), &id)) {
-        return fr ? L"L'extension Spicetify ne répond pas : la file ne peut être remplie que "
-                    L"par Spotify lui-même. Installe Quick Queue, ou demande-moi de lancer le titre."
-                  : L"The Spicetify extension is not answering: only Spotify itself can fill the "
-                    L"queue. Install Quick Queue, or ask me to play the track instead.";
+    const char* postVerb = skip ? "queskip" : album ? "queuealbum" : "queue";
+    if (!SiriBridgePost(postVerb, SiriWideToUtf8(query), &id)) {
+        return fr ? (album ? L"L'extension Spicetify ne répond pas : la file ne peut être remplie "
+                             L"que par Spotify lui-même. Installe Quick Queue, ou demande-moi "
+                             L"d'ouvrir l'album."
+                           : L"L'extension Spicetify ne répond pas : la file ne peut être remplie que "
+                             L"par Spotify lui-même. Installe Quick Queue, ou demande-moi de lancer le titre.")
+                  : (album ? L"The Spicetify extension is not answering: only Spotify itself can fill the "
+                             L"queue. Install Quick Queue, or ask me to open the album."
+                           : L"The Spicetify extension is not answering: only Spotify itself can fill the "
+                             L"queue. Install Quick Queue, or ask me to play the track instead.");
     }
     {
         std::wstring queryCopy = query;
-        std::thread([id, queryCopy, skip, fr]() {
+        std::thread([id, queryCopy, skip, album, fr]() {
             bool answered = false;
             std::wstring verdict;
             const int slices = static_cast<int>(kBridgeQueueAckSeconds * 10.0);
@@ -38475,8 +38503,12 @@ std::wstring SiriSpotifyQueue(const std::wstring& rawQuery, const char* verb) {
                 verdict = SiriBridgeWaitFor(id, 0.1, &answered);
                 if (answered) break;
             }
-            SiriQueueVerdict(queryCopy, verdict, answered, skip, fr);
+            SiriQueueVerdict(queryCopy, verdict, answered, skip, album, fr);
         }).detach();
+    }
+    if (album) {
+        return fr ? L"Je cherche l'album « " + query + L" » et je le mets en entier dans la file."
+                  : L"Looking for the album '" + query + L"' and putting all of it in the queue.";
     }
     return fr ? L"Je cherche « " + query + L" » et je le mets dans la file."
               : L"Looking for '" + query + L"' and putting it in the queue.";
@@ -38730,6 +38762,11 @@ std::wstring SiriExecutePcCommand(const std::wstring& rawTag) {
                                : tag.rfind(L"spotify_album:", 0) == 0  ? L"album"
                                                                      : L"track";
             return SiriPlaySpotifyTrack(trimmed.substr(colon + 1), kind);
+        }
+    } else if (tag.rfind(L"spotify_queue_album:", 0) == 0) {
+        const size_t colon = trimmed.find(L':');
+        if (colon != std::wstring::npos && colon + 1 < trimmed.size()) {
+            return SiriSpotifyQueue(trimmed.substr(colon + 1), "queuealbum");
         }
     } else if (tag.rfind(L"spotify_queue_skip:", 0) == 0) {
         const size_t colon = trimmed.find(L':');
@@ -39486,8 +39523,8 @@ std::wstring SiriBuildLiveSystemInstruction(const std::wstring& customUserPrompt
            L"• Position : <<CMD:SEEK:295000>> place le lecteur actif à 4:55, en millisecondes absolues ; <<CMD:SEEK_REL:30000>> avance de 30 s, <<CMD:SEEK_REL:-20000>> recule de 20 s. Dès qu'un temps apparaît — « mets à 4:55 », « le solo vers 4 min 55 », ou un « 4 55 » qui répond à ta propre question — convertis-le et pose la balise. Tu peux toujours déplacer la lecture : ne réponds jamais que tu n'as pas accès à la position, et ne demande pas confirmation avant.\n"
            L"• Paroles : <<CMD:SPOTIFY_LYRIC:we will never be alone again>> place le lecteur sur la ligne qui correspond, avec les horodatages que l'extension Spicetify a envoyés. « va à cette ligne », « saute à ce passage », « remets ce passage » : cette balise. Recopie la ligne exactement telle qu'elle est dans les paroles, sans les mots qui l'introduisent. <<CMD:SPOTIFY_PEAK>> saute au refrain, la ligne qui revient le plus souvent, ce que l'utilisateur appelle le peak : dis que c'est une lecture des paroles et non une analyse audio. <<CMD:SPOTIFY_LIKED>> lance les titres likés en lecture ; « mets mes likés » veut dire les jouer, pas remplir la file. Les trois passent par l'extension Spicetify : si elle répond qu'elle n'est pas là, dis-le au lieu de faire semblant.\n"
            L"• <<CMD:SPOTIFY_PLAY:Blinding Lights>> cherche le titre dans Spotify et le lance dans l'application. Jamais d'adresse open.spotify.com ni de balise LAUNCH pour un titre : un lien ouvrirait le navigateur, cette balise ouvre le lecteur.\n"
-           L"• <<CMD:SPOTIFY_ARTIST:Daft Punk>> et <<CMD:SPOTIFY_ALBUM:Discovery Daft Punk>> ouvrent la page de l'artiste ou de l'album dans Spotify, comme un clic dans l'application. « ouvre la page de Daft Punk », « montre-moi l'album Discovery » : cette balise, jamais LAUNCH.\n"
-           L"• File : <<CMD:SPOTIFY_QUEUE:Get Lucky>> ajoute un titre à la file sans interrompre la lecture — « mets ça juste après », « ajoute X à la file », « enchaîne avec X ». <<CMD:SPOTIFY_QUEUE_SKIP:Get Lucky>> l'ajoute et passe dessus tout de suite, ce que veut dire un préfixe « qs » : ce titre se joue, puis la playlist reprend. Un « q » suivi d'un titre met le titre seul dans la balise, jamais le « q ». Les deux passent par l'extension Spicetify : si elle répond qu'elle n'est pas là, dis-le au lieu d'affirmer que c'est dans la file. Si elle répond « ambiguous », rien n'a été mis en file : demande lequel, avec les noms et les artistes qu'elle a donnés.\n"
+           L"• <<CMD:SPOTIFY_ARTIST:Daft Punk>> et <<CMD:SPOTIFY_ALBUM:Discovery Daft Punk>> ouvrent la page de l'artiste ou de l'album dans Spotify, comme un clic dans l'application. « ouvre la page de Daft Punk », « montre-moi l'album Discovery » : cette balise, jamais LAUNCH. Ces deux-là n'ajoutent rien à la file et ne lancent rien : pour remplir la file avec un album, c'est SPOTIFY_QUEUE_ALBUM.\n"
+           L"• File : <<CMD:SPOTIFY_QUEUE:Get Lucky>> ajoute un titre à la file sans interrompre la lecture — « mets ça juste après », « ajoute X à la file », « enchaîne avec X ». <<CMD:SPOTIFY_QUEUE_SKIP:Get Lucky>> l'ajoute et passe dessus tout de suite, ce que veut dire un préfixe « qs » : ce titre se joue, puis la playlist reprend. <<CMD:SPOTIFY_QUEUE_ALBUM:Random Access Memories Daft Punk>> met toutes les pistes d'un album dans la file, dans l'ordre de l'album : « mets l'album entier », « ajoute tout l'album X », « la version Drumless de Random Access Memories dans la file ». Un album demandé pour la file prend QUEUE_ALBUM, jamais QUEUE (un seul titre) ni ALBUM (qui ouvre la page), et un artiste entier ne prend aucune des trois. Un « q » suivi d'un titre met le titre seul dans la balise, jamais le « q ». Les trois passent par l'extension Spicetify : si elle répond qu'elle n'est pas là, dis-le au lieu d'affirmer que c'est dans la file. Si elle répond « ambiguous », rien n'a été mis en file : demande lequel, avec les noms et les artistes qu'elle a donnés.\n"
            L"• <<CMD:CLOSE:Spotify>> ferme proprement une application nommée (WM_CLOSE, rien n'est tué, refusé pour les processus système).\n"
            L"Ne confirme jamais une action que Windows ou l'extension n'a pas confirmée : quand elle échoue, dis-le. Quand elle réussit, confirme-la en une phrase.\n")
         : (L"You are Siri AI (active model: " + prettyModel + L" [" + effModel +
@@ -39509,8 +39546,8 @@ std::wstring SiriBuildLiveSystemInstruction(const std::wstring& customUserPrompt
            L"• Position: <<CMD:SEEK:295000>> puts the active player at 4:55, in absolute milliseconds; <<CMD:SEEK_REL:30000>> jumps 30 s forward, <<CMD:SEEK_REL:-20000>> 20 s back. The moment a time appears -- set it to 4:55, the solo around 4 min 55, or a bare 4 55 answering your own question -- convert it and emit the tag. You can always move playback: never reply that you have no access to the position, and do not ask for confirmation first.\n"
            L"• Lyrics: <<CMD:SPOTIFY_LYRIC:we will never be alone again>> puts the player on the line that matches, using the timestamps the Spicetify extension sent. Go to that line, jump to this passage, play that part again: this tag. Quote the line exactly as it is in the lyrics, without the words that introduce it. <<CMD:SPOTIFY_PEAK>> jumps to the chorus, the line that comes back the most often, which is what the user calls the peak: say that it is a reading of the lyrics, not audio analysis. <<CMD:SPOTIFY_LIKED>> starts the Liked Songs collection playing; put my liked songs on means play them, not fill the queue. All three go through the Spicetify extension: if it answers that it is not there, say so instead of pretending.\n"
            L"• <<CMD:SPOTIFY_PLAY:Blinding Lights>> searches Spotify and starts the track in the app. Never answer a named track with an open.spotify.com link or a LAUNCH tag: a link opens the browser, this tag opens the player.\n"
-           L"• <<CMD:SPOTIFY_ARTIST:Daft Punk>> and <<CMD:SPOTIFY_ALBUM:Discovery Daft Punk>> open that artist or album page inside Spotify, like a click in the app. Open the page of Daft Punk, show me the album Discovery: this tag, never LAUNCH.\n"
-           L"• Queue: <<CMD:SPOTIFY_QUEUE:Get Lucky>> adds a track to the queue without interrupting what is playing -- queue this next, add X to the queue, carry on with X. <<CMD:SPOTIFY_QUEUE_SKIP:Get Lucky>> queues it and jumps straight to it, which is what a qs prefix means: this track plays, then the playlist resumes. A q followed by a title puts the title alone in the tag, never the q. Both go through the Spicetify extension: if it answers that it is not there, say so instead of claiming the track is queued. If it answers ambiguous, nothing was queued: ask which one, with the names and artists it gave.\n"
+           L"• <<CMD:SPOTIFY_ARTIST:Daft Punk>> and <<CMD:SPOTIFY_ALBUM:Discovery Daft Punk>> open that artist or album page inside Spotify, like a click in the app. Open the page of Daft Punk, show me the album Discovery: this tag, never LAUNCH. Neither one fills the queue or starts playback: an album that goes into the queue is SPOTIFY_QUEUE_ALBUM.\n"
+           L"• Queue: <<CMD:SPOTIFY_QUEUE:Get Lucky>> adds a track to the queue without interrupting what is playing -- queue this next, add X to the queue, carry on with X. <<CMD:SPOTIFY_QUEUE_SKIP:Get Lucky>> queues it and jumps straight to it, which is what a qs prefix means: this track plays, then the playlist resumes. <<CMD:SPOTIFY_QUEUE_ALBUM:Random Access Memories Daft Punk>> puts every track of an album in the queue, in album order: put the whole album on, queue all of X, the Drumless edition of Random Access Memories in the queue. An album asked for as a queue entry takes QUEUE_ALBUM, never QUEUE (one track) and never ALBUM (that only opens the page); a whole artist takes none of the three. A q followed by a title puts the title alone in the tag, never the q. All three go through the Spicetify extension: if it answers that it is not there, say so instead of claiming the track is queued. If it answers ambiguous, nothing was queued: ask which one, with the names and artists it gave.\n"
            L"• <<CMD:CLOSE:Spotify>> closes a named app cleanly (WM_CLOSE, nothing is killed, refused for system processes).\n"
            L"Never confirm an action that Windows or the extension did not confirm: when it fails, say so. When it succeeds, confirm it in one sentence.\n");
 
@@ -40927,6 +40964,7 @@ void SiriDispatchCurrentTurn(std::vector<uint8_t> voiceWavBytes) {
         // bridge's, so there is nothing for a model to add but latency.
         directTagLow.rfind(L"spotify_queue:", 0) == 0 ||
         directTagLow.rfind(L"spotify_queue_skip:", 0) == 0 ||
+        directTagLow.rfind(L"spotify_queue_album:", 0) == 0 ||
         // lyrics and Liked Songs are answers the client already holds; a model would only
         // add a paragraph and a delay.
         directTagLow.rfind(L"spotify_lyric:", 0) == 0 ||
@@ -40964,6 +41002,12 @@ void SiriDispatchCurrentTurn(std::vector<uint8_t> voiceWavBytes) {
             g_siriStreamFullThoughts = frLocal
                 ? L"Passage par l'extension Spicetify : elle lit la bibliothèque et remplit la file."
                 : L"Going through the Spicetify extension: it reads the library and fills the queue.";
+        } else if (directTagLow.rfind(L"spotify_queue_album:", 0) == 0) {
+            g_siriStreamFullThoughts = frLocal
+                ? L"Passage par l'extension Spicetify : elle cherche l'album, lit sa liste de "
+                  L"pistes et remplit la file dans l'ordre de l'album."
+                : L"Going through the Spicetify extension: it finds the album, reads its track "
+                  L"list and fills the queue in album order.";
         } else if (directTagLow.rfind(L"spotify_queue", 0) == 0) {
             g_siriStreamFullThoughts = frLocal
                 ? L"Passage par l'extension Spicetify : elle cherche le titre et le met dans la file."
