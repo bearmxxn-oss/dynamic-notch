@@ -15,8 +15,8 @@ Spicetify extension.
 
 | Path | What it is |
 | :--- | :--- |
-| `mods/dynamic-notch.wh.cpp` | the mod, 47,329 lines, `@version 1.7.100`, every line CRLF |
-| `extensions/quick-queue.js` | the Spicetify extension, **3.10** — see `extensions/README.md` |
+| `mods/dynamic-notch.wh.cpp` | the mod, 47,373 lines, `@version 1.7.101`, every line CRLF |
+| `extensions/quick-queue.js` | the Spicetify extension, **3.11** — see `extensions/README.md` |
 | `CHANGELOG.md` | every version since 1.7.9, newest first |
 | `docs/CODE-GUIDE.md` | how the machinery is built: tool-mod pattern, threads, state, layout, bridges |
 | `docs/AI-README.md` | what to do and what not to touch, the line map, the open work |
@@ -29,6 +29,10 @@ since, so the two differ by every change made after that version.
 
 ## State
 
+- **Mod 1.7.101 + extension 3.11** — "put the whole album on" finally has a tag of its own:
+  `SPOTIFY_QUEUE_ALBUM` searches albums instead of tracks, reads the release's track list and
+  fills the queue in album order, through the same bridge. Both prompts document it, the direct
+  local path skips the model for it, and the verdict line speaks of albums.
 - **Mod 1.7.100** — three per-frame costs that were being paid for nothing: the system accent was
   re-queried (a `GetProcAddress` and a DWM round-trip) on every painted frame, the backing DIB of
   the island was re-created whenever the frame moved by a pixel, and the artwork clip layer was

@@ -1,8 +1,9 @@
 # The Spicetify extension
 
-`quick-queue.js` — **3.10**, one IIFE, no build step, no dependencies, no settings screen and no
+`quick-queue.js` — **3.11**, one IIFE, no build step, no dependencies, no settings screen and no
 toast. It does two things: injects one queue button into each track row, and
-serves the mod over the loopback bridge (verbs `play`, `queue`, `queskip`, `liked`, `lyrics`).
+serves the mod over the loopback bridge (verbs `play`, `queue`, `queskip`, `queuealbum`, `liked`,
+`lyrics`).
 
 Install:
 
@@ -12,9 +13,21 @@ spicetify config extensions quick-queue.js
 spicetify apply
 ```
 
-The `VERSION` constant in the file is the authority on what is in it. It says `3.10`, which is
+The `VERSION` constant in the file is the authority on what is in it. It says `3.11`, which is
 the version `CHANGELOG.md` describes. The scoring half is still the one 3.4 wrote down in
 `docs/AI-README.md` §9, plus the tie rule 3.6 adds below.
+
+## What 3.11 changed
+
+A new verb, not new behaviour for what already worked. `queuealbum` answers "put the whole album
+on": the album is searched (`type=album`), scored on title and artist exactly like a track — the
+arithmetic moved into `scoreNameAndArtist`, which `scoreTrack` now calls and then adds the library
+tie-break to — and its own track list is read with `AlbumAPI.getAlbum` (falling back to
+`getAlbumTracks` only when that answer carries no list) so every track goes into the queue in album
+order. Two albums on an identical score by different artists queue nothing and answer
+`ambiguous album: …`. Measured in jsdom with the real bridge loop: 13 tracks in album order, the
+Drumless edition and a cover band's same-name album rejected in favour of the exact match, and
+"q get lucky" still choosing "Get Lucky - Daft Punk" over the radio edit.
 
 ## What 3.10 changed
 

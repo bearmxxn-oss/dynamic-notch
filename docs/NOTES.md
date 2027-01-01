@@ -18,7 +18,7 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
 
 ## 0. État en cinq lignes
 
-- **Mod : 1.7.100** (`mods/dynamic-notch.wh.cpp`, 47 329 lignes, CRLF, jamais compilé ici). **Extension : 3.10** (`quick-queue.js`).
+- **Mod : 1.7.101** (`mods/dynamic-notch.wh.cpp`, 47 373 lignes, CRLF, jamais compilé ici). **Extension : 3.11** (`quick-queue.js`).
 - Dernier livré : 1.7.90 (curseur du prompt), 1.7.91 (couleur d'accent), extension 3.4 (départage par les likés).
 - Ouvert et bloquant : **décalage horizontal de l'îlot** — instrumenté, deux questions sans réponse.
 - Ouvert et non commencé : **hit boxes des trois textes de la carte média** (tâche 58), drag-to-select dans le prompt.
@@ -48,6 +48,12 @@ que le modèle. Le code, ses commentaires et le changelog restent en anglais.
   la recherche de paroles garde l'artiste de la session. Jamais compilé ici. Voir §5.
 - **2026-12-29 (11)** — la **1.7.92 a compilé** chez lui et la ligne artiste s'affiche en
   entier : « ça marche nickel ». Première preuve qu'un build de cette série tourne pour de vrai.
+- **2026-12-29 (22)** — « il peut pas mettre d'album entier » : vrai, et il n'y avait rien pour.
+  `SPOTIFY_QUEUE` ne met qu'un titre, `SPOTIFY_ALBUM` n'ouvre que la page, donc un titre d'album
+  partait dans la recherche de titres et l'extension répondait « nothing found ». Nouvelle balise
+  `SPOTIFY_QUEUE_ALBUM` (mod 1.7.101 + extension 3.11) : elle cherche des albums, lit la liste de
+  pistes du disque et remplit la file dans l'ordre. Mesuré en jsdom sur le vrai pont : 13 pistes
+  dans l'ordre, la version Drumless et un groupe de reprise écartés. Voir §5 (18).
 - **2026-12-29 (21)** — mod **1.7.100** : trois dépenses par frame supprimées, celles que la
   relecture ligne par ligne avait trouvées. L'accent système n'est plus redemandé à chaque frame
   peinte (un `GetProcAddress` + un aller-retour DWM, jusqu'à 240 fois par seconde) : pointeur
@@ -1117,6 +1123,57 @@ qui déplace une frontière d'allocation, donc le seul à surveiller si une fram
 que les ressorts font grandir la frame, donc là que la surface grandit) et l'accent système réglé
 sur « System (Device Accent) », en changeant la couleur d'accent de Windows pour voir le glissement
 de 300 ms se faire avec au plus une seconde de retard.
+
+### 2026-12-29 (18) — 1.7.101 + 3.11 : l'album entier entre dans la file
+
+**Sa remarque** : « btw il peut pas mettre d'album entier je viens de remarquer », capture à
+l'appui — « met l'album entier stp », et la réponse dit « nothing found for "random access
+memories" ».
+
+**Pourquoi** : trois balises existaient (titre, titre+skip, page de l'album) et aucune ne remplit
+la file avec un disque. Le modèle n'avait donc que `SPOTIFY_QUEUE`, qui cherche des **titres** : un
+titre d'album y répond « nothing found », ce que la capture montre mot pour mot. Le côté extension
+savait déjà mettre un album en file (`tracksOf` gère `spotify:album:` depuis la 3.5) — il manquait
+la recherche de l'album et le verbe.
+
+**Fait — extension 3.11** (`extensions/quick-queue.js`)
+
+- `scoreNameAndArtist` : le calcul du score sorti de `scoreTrack`, pour que l'album soit noté par
+  exactement la même arithmétique ; `scoreTrack` = ce score + le départage par la bibliothèque.
+- `searchAlbum` (même échelle CosmosAsync → SearchAPI → GraphQL, `type=album`), `pickAlbum`
+  (mêmes règles d'ambiguïté : même score, autre artiste ⇒ question), `resolveAlbum`, `describeAlbum`.
+- Verbe `queuealbum` : lit la liste de pistes (`AlbumAPI.getAlbum`, puis `getAlbumTracks`
+  seulement si la première réponse n'en portait pas) et pousse les pistes dans l'ordre de l'album.
+
+**Fait — mod 1.7.101**
+
+- Balise `<<CMD:SPOTIFY_QUEUE_ALBUM:...>>` dans les deux prompts (27 balises de chaque côté,
+  `tools/prompt-tag-check.py` le vérifie), avec la règle qui manquait : album pour la file =
+  QUEUE_ALBUM, album à regarder = ALBUM, artiste entier = aucune des trois.
+- Aiguillage : `spotify_queue_album:` **avant** `spotify_queue:` (préfixe), verbe `queuealbum`.
+- Le chemin direct (sans modèle) et les phrases de réflexion connaissent l'album ; le verdict a ses
+  propres phrases (« Plusieurs albums portent ce nom », « l'album entier est dans la file »).
+
+**Mesuré** — jsdom, le vrai pont (`/ping` → `/next` → `/result`), Spotify simulé :
+
+| cas | résultat |
+| :--- | :--- |
+| `queuealbum` « random access memories daft punk », 13 pistes | 13 uri dans l'ordre de l'album, `queued 13 tracks from Random Access Memories - Daft Punk` |
+| même recherche avec une édition Drumless et un groupe de reprise homonyme | l'album exact choisi, le groupe de reprise signalé en rival |
+| régression `queue` « q get lucky » (3 titres candidats) | `Get Lucky - Daft Punk` choisi, pas la radio edit |
+
+**Non vérifié**
+
+- Aucun Spotify réel : la forme exacte de `AlbumAPI.getAlbum` sur sa version, et le temps que met
+  la file à recevoir 13 pistes, ne sont pas observés.
+- Aucune compilation Windhawk. La balise est du texte et du C++ simple, mais elle n'a pas encore
+  tourné.
+- Une extension 3.10 face à ce mod répond `unknown verb "queuealbum"` : le message s'affiche tel
+  quel au lieu d'être maquillé — c'est voulu, mais ça veut dire **mettre la 3.11 en même temps**.
+
+**Prochaine action** : poser la 3.11 dans Spicetify, puis demander « mets l'album entier Random
+Access Memories » et vérifier deux choses dans l'ordre : la ligne du log Windhawk
+`Siri queue: ...` (le verdict) et le nombre de pistes réellement arrivées dans la file Spotify.
 
 ---
 
